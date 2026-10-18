@@ -39,6 +39,9 @@ func _build_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
 	env.glow_intensity = 0.4
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_density = 0.006
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -117,6 +120,17 @@ func _build_ui() -> void:
 	hint.text = "L-drag / R-drag orbit · MMB pan · wheel zoom · click a commit"
 	hint.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	layer.add_child(hint)
+
+	var legend := Label.new()
+	legend.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	legend.offset_left = -300
+	legend.offset_right = -12
+	legend.offset_top = -34
+	legend.offset_bottom = -8
+	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	legend.text = "Y time · X lane · Z churn — spheres commits, diamonds merges, bigger = bigger diff"
+	legend.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
+	layer.add_child(legend)
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -2,13 +2,15 @@ class_name CommitGraph
 extends Node3D
 ## Builds the 3D commit graph.
 ## Layout: Y = time (newest on top), X = branch lane, Z = change volume
-## (log-scaled insertions+deletions pushed into depth).
+## (log-scaled insertions+deletions pulled off the graph wall into depth).
+## Shape: sphere = commit, diamond = merge. Color = lane (edges too).
 
 const LANE_X := 2.0
 const ROW_Y := 1.6
 const DEPTH_Z := 8.0
 const NODE_R := 0.22
 const EDGE_R := 0.05
+const LABEL_LIMIT := 600
 
 const PALETTE := [
 	Color("#4fc3f7"), Color("#81c784"), Color("#ffb74d"), Color("#f06292"),
@@ -22,13 +24,15 @@ var bounds := AABB()
 
 var _edges := []             # [child_sha, parent_sha]
 var _pickers := []           # { pos, commit, node }
+var _labels := []            # { label, pos }
 var _selected: MeshInstance3D
 
 var _sphere: SphereMesh
+var _merge_mesh: BoxMesh
 var _rod: CylinderMesh
-var _edge_mat: StandardMaterial3D
 var _highlight_mat: StandardMaterial3D
 var _lane_mats: Array = []
+var _edge_lane_mats := {}
 
 
 func build(p_commits: Array) -> void:
@@ -47,8 +51,30 @@ func clear() -> void:
 	positions = {}
 	_edges = []
 	_pickers = []
+	_labels = []
 	_selected = null
+	_edge_lane_mats = {}
 	bounds = AABB()
+
+
+func _process(_delta: float) -> void:
+	# Fade subject labels by camera distance — nearby commits stay readable,
+	# far ones dissolve instead of cluttering.
+	if _labels.is_empty():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var cp := cam.global_position
+	for e in _labels:
+		var d: float = e["pos"].distance_to(cp)
+		var a: float = clampf(1.0 - (d - 22.0) / 38.0, 0.0, 1.0)
+		var l: Label3D = e["label"]
+		l.visible = a > 0.04
+		if l.visible:
+			var c := l.modulate
+			c.a = a
+			l.modulate = c
 
 
 ## Lane assignment: children are visited before parents (log is topo-ordered).
@@ -87,7 +113,7 @@ func _layout() -> void:
 		var lane_continues := false
 		for pi in c["parents"].size():
 			var p: String = c["parents"][pi]
-			_edges.append([c["sha"], p])
+			_edges.append([c["sha"], p, lane])
 			if expected.has(p):
 				continue
 			if pi == 0:
@@ -126,16 +152,14 @@ func _spawn() -> void:
 	_sphere.radial_segments = 16
 	_sphere.rings = 8
 
+	_merge_mesh = BoxMesh.new()
+	_merge_mesh.size = Vector3(1.3, 1.3, 0.55)
+
 	_rod = CylinderMesh.new()
 	_rod.top_radius = 1.0
 	_rod.bottom_radius = 1.0
 	_rod.height = 1.0
 	_rod.radial_segments = 8
-
-	_edge_mat = StandardMaterial3D.new()
-	_edge_mat.albedo_color = Color(0.45, 0.5, 0.58)
-	_edge_mat.emission_enabled = true
-	_edge_mat.emission = Color(0.18, 0.2, 0.26)
 
 	_highlight_mat = StandardMaterial3D.new()
 	_highlight_mat.albedo_color = Color.WHITE
@@ -148,13 +172,21 @@ func _spawn() -> void:
 		m.albedo_color = col
 		m.emission_enabled = true
 		m.emission = col
-		m.emission_energy_multiplier = 0.5
+		m.emission_energy_multiplier = 0.55
 		_lane_mats.append(m)
 
+	_spawn_grid()
+
+	var labelled := 0
 	for c in commits:
 		var node := MeshInstance3D.new()
-		node.mesh = _sphere
 		var r: float = NODE_R * (1.0 + 0.9 * c["zfrac"])
+		if c["parents"].size() > 1:
+			node.mesh = _merge_mesh
+			node.rotation_degrees.z = 45.0
+			r *= 0.75
+		else:
+			node.mesh = _sphere
 		node.scale = Vector3.ONE * r
 		node.position = c["pos"]
 		var mat: Material = _lane_mats[c["lane"] % _lane_mats.size()]
@@ -164,10 +196,60 @@ func _spawn() -> void:
 		_pickers.append({ "pos": c["pos"], "commit": c, "node": node })
 		if not c["decorations"].is_empty():
 			_add_ref_label(c)
+		if labelled < LABEL_LIMIT:
+			_add_subject_label(c)
+			labelled += 1
 
 	for e in _edges:
 		if positions.has(e[0]) and positions.has(e[1]):
-			_spawn_rod(positions[e[0]], positions[e[1]])
+			_spawn_edge(positions[e[0]], positions[e[1]], _edge_mat(e[2]))
+
+
+func _edge_mat(lane: int) -> Material:
+	if not _edge_lane_mats.has(lane):
+		var m: StandardMaterial3D = _lane_mats[lane % _lane_mats.size()].duplicate()
+		m.albedo_color = m.albedo_color.lerp(Color(0.5, 0.55, 0.62), 0.35)
+		m.emission_energy_multiplier = 0.3
+		_edge_lane_mats[lane] = m
+	return _edge_lane_mats[lane]
+
+
+## Graph wall: faint grid on the X/Y plane (columns = lanes, rows = time)
+## that commits get pulled off of in +Z by change volume.
+func _spawn_grid() -> void:
+	if commits.is_empty():
+		return
+	var x0 := bounds.position.x
+	var x1 := bounds.position.x + bounds.size.x
+	var y0 := bounds.position.y
+	var y1 := bounds.position.y + bounds.size.y
+	var z := -0.25
+	var verts := PackedVector3Array()
+	var x := roundi(x0 / LANE_X) * LANE_X
+	while x <= x1 + 0.01:
+		verts.append(Vector3(x, y0, z))
+		verts.append(Vector3(x, y1, z))
+		x += LANE_X
+	var y := roundi(y0 / ROW_Y) * ROW_Y
+	while y <= y1 + 0.01:
+		verts.append(Vector3(x0, y, z))
+		verts.append(Vector3(x1, y, z))
+		y += ROW_Y
+
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.55, 0.65, 0.8, 0.08)
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	add_child(mi)
 
 
 func _add_ref_label(c: Dictionary) -> void:
@@ -181,7 +263,39 @@ func _add_ref_label(c: Dictionary) -> void:
 	add_child(l)
 
 
-func _spawn_rod(a: Vector3, b: Vector3) -> void:
+func _add_subject_label(c: Dictionary) -> void:
+	var l := Label3D.new()
+	l.text = c["subject"].left(64)
+	l.pixel_size = 0.0085
+	l.outline_size = 4
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.position = c["pos"] + Vector3(0.5, -0.02, 0)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color(0.85, 0.88, 0.95)
+	add_child(l)
+	_labels.append({ "label": l, "pos": c["pos"] })
+
+
+func _spawn_edge(a: Vector3, b: Vector3, mat: Material) -> void:
+	if absf(b.x - a.x) < 0.01 and absf(b.z - a.z) < 0.01:
+		_spawn_rod(a, b, mat)
+		return
+	var d := b - a
+	var drop := minf(absf(d.y) * 0.45, 1.2)
+	var c1 := a + Vector3(0, -drop, 0)
+	var c2 := b + Vector3(0, drop, 0)
+	var n := clampi(int(d.length() / 0.5), 6, 24)
+	var pts := PackedVector3Array()
+	for i in n + 1:
+		var t := float(i) / n
+		pts.append(_cubic(a, c1, c2, b, t))
+	var mi := MeshInstance3D.new()
+	mi.mesh = _tube_mesh(pts, EDGE_R)
+	mi.material_override = mat
+	add_child(mi)
+
+
+func _spawn_rod(a: Vector3, b: Vector3, mat: Material) -> void:
 	var d := b - a
 	var len := d.length()
 	if len < 0.001:
@@ -196,8 +310,52 @@ func _spawn_rod(a: Vector3, b: Vector3) -> void:
 	node.mesh = _rod
 	node.transform = Transform3D(Basis(x, y, z), (a + b) * 0.5)
 	node.scale = Vector3(EDGE_R, len, EDGE_R)
-	node.material_override = _edge_mat
+	node.material_override = mat
 	add_child(node)
+
+
+func _tube_mesh(pts: PackedVector3Array, radius: float) -> ArrayMesh:
+	var rings := pts.size()
+	var segs := 6
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for i in rings:
+		var t: Vector3
+		if i == 0:
+			t = (pts[1] - pts[0]).normalized()
+		elif i == rings - 1:
+			t = (pts[i] - pts[i - 1]).normalized()
+		else:
+			t = (pts[i + 1] - pts[i - 1]).normalized()
+		var n1 := t.cross(Vector3.UP)
+		if n1.length() < 0.01:
+			n1 = t.cross(Vector3.RIGHT)
+		n1 = n1.normalized()
+		var n2 := t.cross(n1).normalized()
+		for s in segs + 1:
+			var ang := TAU * s / segs
+			var off := n1 * cos(ang) + n2 * sin(ang)
+			verts.append(pts[i] + off * radius)
+			normals.append(off)
+	for i in rings - 1:
+		for s in segs:
+			var a := i * (segs + 1) + s
+			var b := a + segs + 1
+			indices.append_array([a, b, a + 1, a + 1, b, b + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _cubic(p0: Vector3, c1: Vector3, c2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var u := 1.0 - t
+	return u * u * u * p0 + 3.0 * u * u * t * c1 + 3.0 * u * t * t * c2 + t * t * t * p3
 
 
 func pick(screen_pos: Vector2, camera: Camera3D) -> Dictionary:

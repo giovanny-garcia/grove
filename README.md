@@ -8,11 +8,14 @@ more context and a greater overview of a repository's history.
 | Axis | Meaning |
 | ---- | ------- |
 | Y    | Time (newest commits on top) |
-| X    | Branch lane |
-| Z    | Change volume (log-scaled insertions + deletions) |
+| X/Z  | Branch lane — each branch is a straight vertical rail fanned into depth |
 
-Commit node size also scales with change volume. Refs (branches, tags, HEAD)
-render as floating labels on their commit.
+Commits in a branch form a straight line; only branch/merge edges curve
+through depth. Node **size** encodes change volume (log-scaled
+insertions+deletions). Node **shape**: sphere = commit, diamond = merge,
+flattened sphere = likely squash merge, ghost = stash. Refs (branches,
+tags, HEAD) render as floating labels; every commit shows its subject as a
+billboard label that fades with camera distance.
 
 ## Controls
 

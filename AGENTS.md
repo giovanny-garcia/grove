@@ -24,6 +24,7 @@ Godot binary:
 ## Conventions
 
 - Commit dicts: `{ sha, parents, author, email, timestamp, decorations,
-  subject, insertions, deletions, files_changed }` — layout adds
-  `row`, `lane`, `pos`, `zfrac`.
-- Graph encoding: Y = time (newest top), X = lane, Z = log-scaled churn.
+  subject, body, insertions, deletions, files_changed, is_merge,
+  is_squash, is_stash }` — layout adds `row`, `lane`, `pos`, `zfrac`.
+- Graph encoding: Y = time (newest top); each branch lane is a straight
+  column fanned into X/Z (`_lane_pos`); churn scales node size only.

@@ -87,6 +87,11 @@ func _build_ui() -> void:
 	load_button.pressed.connect(_load_repo)
 	row.add_child(load_button)
 
+	var plate_check := CheckBox.new()
+	plate_check.text = "Text plates"
+	plate_check.toggled.connect(func(on: bool) -> void: graph.set_plates(on))
+	row.add_child(plate_check)
+
 	status_label = Label.new()
 	status_label.text = " Loading…"
 	status_label.custom_minimum_size = Vector2(200, 0)

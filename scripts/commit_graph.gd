@@ -26,6 +26,7 @@ var bounds := AABB()
 
 var _lane_count := 0
 var _lane_center := 0.0
+var plates_enabled := false
 
 var _edges := []             # [child_sha, parent_sha]
 var _pickers := []           # { pos, commit, node }
@@ -83,7 +84,7 @@ func _process(_delta: float) -> void:
 		var l: Label3D = e["label"]
 		var bg: MeshInstance3D = e["bg"]
 		l.visible = a > 0.04
-		bg.visible = l.visible
+		bg.visible = l.visible and plates_enabled
 		if not l.visible:
 			continue
 		var c := l.modulate
@@ -91,8 +92,7 @@ func _process(_delta: float) -> void:
 		l.modulate = c
 		bg.transparency = 1.0 - 0.85 * a
 		l.position = e["pos"] + cb.x * e["dx"] + cb.y * e["dy"]
-		var center: Vector3 = l.position if e["centered"] else l.position + cb.x * (e["w"] * 0.5 + 0.09)
-		bg.position = center - cb.z * 0.06
+		bg.position = l.position - cb.z * 0.06
 
 
 ## Lane assignment: children are visited before parents (log is topo-ordered).
@@ -214,6 +214,7 @@ func _spawn() -> void:
 		_lane_mats.append(m)
 
 	_spawn_grid()
+	_spawn_floor_grid()
 
 	var labelled := 0
 	for c in commits:
@@ -283,27 +284,60 @@ func _spawn_grid() -> void:
 	add_child(mi)
 
 
+## Faint floor plane under the graph — a fixed spatial reference so orbiting
+## direction stays legible while labels always face the camera.
+func _spawn_floor_grid() -> void:
+	var half := maxf(maxf(bounds.size.x, bounds.size.z) * 0.5 + 30.0, 40.0)
+	var cx := bounds.get_center().x
+	var cz := bounds.get_center().z
+	var y := bounds.position.y - 1.5
+	var step := ROW_Y
+	var verts := PackedVector3Array()
+	var t := -half
+	while t <= half + 0.01:
+		verts.append(Vector3(cx + t, y, cz - half))
+		verts.append(Vector3(cx + t, y, cz + half))
+		verts.append(Vector3(cx - half, y, cz + t))
+		verts.append(Vector3(cx + half, y, cz + t))
+		t += step
+
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.45, 0.55, 0.75, 0.06)
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	add_child(mi)
+
+
 func _add_ref_label(c: Dictionary) -> void:
 	_spawn_label(c["pos"], "  ".join(PackedStringArray(c["decorations"])),
-		0.014, Color(1.0, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 0.0, 0.5)
+		0.014, Color(1.0, 0.9, 0.6), 0.5)
 
 
 func _add_subject_label(c: Dictionary) -> void:
 	_spawn_label(c["pos"], c["subject"].left(64),
-		0.0085, Color(0.85, 0.88, 0.95), HORIZONTAL_ALIGNMENT_LEFT, 0.45, -0.02)
+		0.0085, Color(0.85, 0.88, 0.95), -0.02, 0.45)
 
 
-## Billboarded text on a dark backing plate. `dx`/`dy` are screen-space
-## offsets applied in the camera basis every frame (see _process); for
-## left-aligned text the plate is centered on the text, not the anchor.
+## Billboarded text centered on an anchor placed in screen space each frame
+## (see _process), with an optional dark plate (`plates_enabled`). `gap` is
+## the horizontal screen-space gap from the node; `dy` lifts/drops the text.
 func _spawn_label(anchor: Vector3, text: String, pixel: float, tint: Color,
-		align: HorizontalAlignment, dx: float, dy: float) -> void:
+		dy: float, gap: float = 0.0) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.pixel_size = pixel
 	l.outline_size = 4
 	l.outline_modulate = Color(0.0, 0.0, 0.0, 0.9)
-	l.horizontal_alignment = align
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
 	l.modulate = tint
@@ -316,15 +350,20 @@ func _spawn_label(anchor: Vector3, text: String, pixel: float, tint: Color,
 
 	var bg := MeshInstance3D.new()
 	bg.mesh = _label_quad
-	bg.scale = Vector3(w + 0.18, h + 0.08, 1.0)
+	bg.scale = Vector3(w + 0.22, h + 0.1, 1.0)
 	bg.material_override = _label_bg_mat
+	bg.visible = plates_enabled
 	bg.position = anchor
 	add_child(bg)
 
 	_labels.append({
-		"label": l, "bg": bg, "pos": anchor, "dx": dx, "dy": dy,
-		"w": w, "h": h, "centered": align == HORIZONTAL_ALIGNMENT_CENTER,
+		"label": l, "bg": bg, "pos": anchor,
+		"dx": gap + w * 0.5 if gap > 0.0 else 0.0, "dy": dy,
 	})
+
+
+func set_plates(on: bool) -> void:
+	plates_enabled = on
 
 
 func _spawn_edge(a: Vector3, b: Vector3, mat: Material) -> void:

@@ -1,0 +1,13 @@
+# Godot 4+ specific
+.godot/
+/android/
+
+# Export presets
+export_presets.cfg
+
+# Imported translations
+*.translation
+
+# Mono
+.mono/
+data_*/

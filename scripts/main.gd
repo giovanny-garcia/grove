@@ -46,6 +46,8 @@ func _build_environment() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_density = 0.005
+	env.fog_light_color = Color(0.02, 0.025, 0.04)
+	env.fog_sky_affect = 0.0
 
 	var we := WorldEnvironment.new()
 	we.environment = env

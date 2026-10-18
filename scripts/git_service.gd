@@ -11,7 +11,7 @@ const MAX_COMMITS := 5000
 var _task_id := -1
 var _repo_path := ""
 var _squash_re := RegEx.create_from_string("\\(#\\d+\\)$")
-var _stash_re := RegEx.create_from_string("^(WIP on |index on |On [^:]+: )")
+var _stash_re := RegEx.create_from_string("^(WIP on |index on |untracked files on |On [^:]+: )")
 
 
 func load_history(repo_path: String) -> void:

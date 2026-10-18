@@ -8,6 +8,9 @@ var load_button: Button
 var status_label: Label
 var details_panel: PanelContainer
 var details_text: RichTextLabel
+var checkout_button: Button
+
+var _selected_sha := ""
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
 
@@ -24,6 +27,7 @@ func _ready() -> void:
 
 	_build_ui()
 	GitService.history_loaded.connect(_on_history_loaded)
+	GitService.checkout_finished.connect(_on_checkout_finished)
 
 	path_edit.text = ProjectSettings.globalize_path("res://")
 	_load_repo()
@@ -32,16 +36,16 @@ func _ready() -> void:
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.04, 0.05, 0.08)
+	env.background_color = Color(0.012, 0.015, 0.028)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.35, 0.38, 0.45)
-	env.ambient_light_energy = 0.7
+	env.ambient_light_color = Color(0.3, 0.32, 0.38)
+	env.ambient_light_energy = 0.5
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.4
+	env.glow_intensity = 0.3
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.006
+	env.fog_density = 0.005
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -112,6 +116,11 @@ func _build_ui() -> void:
 	details_text.custom_minimum_size = Vector2(320, 0)
 	vb.add_child(details_text)
 
+	checkout_button = Button.new()
+	checkout_button.text = "Checkout commit"
+	checkout_button.pressed.connect(_on_checkout_pressed)
+	vb.add_child(checkout_button)
+
 	var hint := Label.new()
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.offset_left = 12
@@ -128,7 +137,7 @@ func _build_ui() -> void:
 	legend.offset_top = -34
 	legend.offset_bottom = -8
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	legend.text = "Y time · X lane · Z churn — spheres commits, diamonds merges, bigger = bigger diff"
+	legend.text = "Y time · X lane · Z churn — spheres commits, diamonds merges, flattened squash-merges, ghost stash"
 	legend.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	layer.add_child(legend)
 
@@ -169,12 +178,37 @@ func _on_clicked(screen_pos: Vector2) -> void:
 		details_panel.visible = false
 		return
 	graph.highlight(hit["node"])
+	rig.focus_on(hit["commit"]["pos"])
 	_show_commit(hit["commit"])
 
 
+func _on_checkout_pressed() -> void:
+	if _selected_sha == "" or GitService.is_busy():
+		return
+	checkout_button.disabled = true
+	status_label.text = " Checking out %s…" % _selected_sha.substr(0, 8)
+	GitService.checkout(_selected_sha)
+
+
+func _on_checkout_finished(ok: bool, message: String) -> void:
+	checkout_button.disabled = false
+	if ok:
+		status_label.text = " Checked out %s" % _selected_sha.substr(0, 8)
+	else:
+		status_label.text = " Checkout failed: %s" % message.left(120)
+	_load_repo()
+
+
 func _show_commit(c: Dictionary) -> void:
+	_selected_sha = c["sha"]
 	var when := Time.get_datetime_string_from_unix_time(c["timestamp"])
 	var body := "[b]%s[/b]\n" % c["subject"]
+	if c["is_stash"]:
+		body += "[color=#90a4ae]stash[/color]\n"
+	elif c["is_merge"]:
+		body += "[color=#ffb74d]merge commit[/color]\n"
+	elif c["is_squash"]:
+		body += "[color=#4db6ac]likely squash merge[/color]\n"
 	body += "[color=#8ab4f8]%s[/color]   %s\n" % [c["sha"].substr(0, 8), when]
 	body += "%s <%s>\n" % [c["author"], c["email"]]
 	if not c["decorations"].is_empty():

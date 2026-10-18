@@ -20,6 +20,18 @@ func _ready() -> void:
 	_update()
 
 
+func _process(_delta: float) -> void:
+	# Applies tweened distance/position from focus_on().
+	_update()
+
+
+func focus_on(pos: Vector3) -> void:
+	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "position", pos, 0.55)
+	if distance > 24.0:
+		tw.parallel().tween_property(self, "distance", 16.0, 0.55)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:

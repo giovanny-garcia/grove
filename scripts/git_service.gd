@@ -4,16 +4,27 @@ extends Node
 ##   decorations: Array, subject, insertions, deletions, files_changed }
 
 signal history_loaded(commits: Array, error: String)
+signal checkout_finished(ok: bool, message: String)
 
 const MAX_COMMITS := 5000
 
 var _task_id := -1
+var _repo_path := ""
+var _squash_re := RegEx.create_from_string("\\(#\\d+\\)$")
+var _stash_re := RegEx.create_from_string("^(WIP on |index on |On [^:]+: )")
 
 
 func load_history(repo_path: String) -> void:
 	if _task_id != -1:
 		return
+	_repo_path = repo_path
 	_task_id = WorkerThreadPool.add_task(_task_load_history.bind(repo_path))
+
+
+func checkout(target: String) -> void:
+	if _task_id != -1:
+		return
+	_task_id = WorkerThreadPool.add_task(_task_checkout.bind(_repo_path, target))
 
 
 func is_busy() -> bool:
@@ -28,7 +39,7 @@ func _task_load_history(repo_path: String) -> void:
 
 	var log_res := _run_git(repo_path, [
 		"log", "--all", "--topo-order", "--max-count=%d" % MAX_COMMITS,
-		"--pretty=format:%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s",
+		"--pretty=format:%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b",
 		"--numstat",
 	])
 	if log_res.code != 0:
@@ -38,9 +49,19 @@ func _task_load_history(repo_path: String) -> void:
 	call_deferred("_emit_done", _parse_log(log_res.stdout), "")
 
 
+func _task_checkout(repo_path: String, target: String) -> void:
+	var res := _run_git(repo_path, ["checkout", target])
+	call_deferred("_emit_checkout", res.code == 0, res.stdout.strip_edges())
+
+
 func _emit_done(commits: Array, error: String) -> void:
 	_task_id = -1
 	history_loaded.emit(commits, error)
+
+
+func _emit_checkout(ok: bool, message: String) -> void:
+	_task_id = -1
+	checkout_finished.emit(ok, message)
 
 
 func _run_git(repo_path: String, args: PackedStringArray) -> Dictionary:
@@ -58,7 +79,7 @@ func _parse_log(text: String) -> Array:
 		if lines.is_empty():
 			continue
 		var fields := lines[0].split("\u001f")
-		if fields.size() < 7:
+		if fields.size() < 8:
 			continue
 		var commit := {
 			"sha": fields[0],
@@ -72,16 +93,31 @@ func _parse_log(text: String) -> Array:
 			"deletions": 0,
 			"files_changed": 0,
 		}
+		# Body (%b) may span lines; numstat rows always match "<int|->\t<int|->\t<file>".
+		var body_lines := PackedStringArray([fields[7]])
 		for i in range(1, lines.size()):
 			var parts := lines[i].split("\t")
-			if parts.size() < 3:
-				continue
-			if parts[0] != "-":
-				commit["insertions"] += int(parts[0])
-				commit["deletions"] += int(parts[1])
-			commit["files_changed"] += 1
+			if parts.size() >= 3 and _is_num(parts[0]) and _is_num(parts[1]):
+				if parts[0] != "-":
+					commit["insertions"] += int(parts[0])
+					commit["deletions"] += int(parts[1])
+				commit["files_changed"] += 1
+			else:
+				body_lines.append(lines[i])
+		var body := "\n".join(body_lines).strip_edges()
+		commit["body"] = body
+		commit["is_merge"] = commit["parents"].size() > 1
+		commit["is_squash"] = _squash_re.search(commit["subject"]) != null \
+				or "Squashed commit of the following" in body
+		var subject: String = commit["subject"]
+		commit["is_stash"] = _stash_re.search(subject) != null \
+				or "refs/stash" in ", ".join(PackedStringArray(commit["decorations"]))
 		commits.append(commit)
 	return commits
+
+
+func _is_num(s: String) -> bool:
+	return s == "-" or s.is_valid_int()
 
 
 func _parse_decorations(raw: String) -> Array:

@@ -31,6 +31,7 @@ var _sphere: SphereMesh
 var _merge_mesh: BoxMesh
 var _rod: CylinderMesh
 var _highlight_mat: StandardMaterial3D
+var _stash_mat: StandardMaterial3D
 var _lane_mats: Array = []
 var _edge_lane_mats := {}
 
@@ -166,6 +167,13 @@ func _spawn() -> void:
 	_highlight_mat.emission_enabled = true
 	_highlight_mat.emission = Color(1.0, 1.0, 1.0)
 
+	_stash_mat = StandardMaterial3D.new()
+	_stash_mat.albedo_color = Color(0.7, 0.75, 0.85, 0.35)
+	_stash_mat.emission_enabled = true
+	_stash_mat.emission = Color(0.4, 0.45, 0.55)
+	_stash_mat.emission_energy_multiplier = 0.3
+	_stash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
 	_lane_mats.clear()
 	for col in PALETTE:
 		var m := StandardMaterial3D.new()
@@ -181,15 +189,17 @@ func _spawn() -> void:
 	for c in commits:
 		var node := MeshInstance3D.new()
 		var r: float = NODE_R * (1.0 + 0.9 * c["zfrac"])
-		if c["parents"].size() > 1:
+		if c["is_merge"]:
 			node.mesh = _merge_mesh
 			node.rotation_degrees.z = 45.0
 			r *= 0.75
 		else:
 			node.mesh = _sphere
 		node.scale = Vector3.ONE * r
+		if c["is_squash"]:
+			node.scale.y *= 0.45
 		node.position = c["pos"]
-		var mat: Material = _lane_mats[c["lane"] % _lane_mats.size()]
+		var mat: Material = _stash_mat if c["is_stash"] else _lane_mats[c["lane"] % _lane_mats.size()]
 		node.material_override = mat
 		node.set_meta("mat", mat)
 		add_child(node)
@@ -239,7 +249,7 @@ func _spawn_grid() -> void:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.55, 0.65, 0.8, 0.08)
+	m.albedo_color = Color(0.55, 0.65, 0.8, 0.05)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)

@@ -9,7 +9,7 @@ var status_label: Label
 var details_panel: PanelContainer
 var details_text: RichTextLabel
 
-var _smoke := "--smoke-test" in OS.get_cmdline_args()
+var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
 
 
 func _ready() -> void:
@@ -117,6 +117,14 @@ func _build_ui() -> void:
 	hint.text = "L-drag / R-drag orbit · MMB pan · wheel zoom · click a commit"
 	hint.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	layer.add_child(hint)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_ESCAPE:
+			get_tree().quit()
+		elif event.keycode == KEY_R:
+			_load_repo()
 
 
 func _load_repo() -> void:

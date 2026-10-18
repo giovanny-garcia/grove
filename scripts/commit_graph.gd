@@ -35,6 +35,8 @@ var _selected: MeshInstance3D
 var _sphere: SphereMesh
 var _merge_mesh: BoxMesh
 var _rod: CylinderMesh
+var _label_quad: QuadMesh
+var _label_bg_mat: StandardMaterial3D
 var _highlight_mat: StandardMaterial3D
 var _stash_mat: StandardMaterial3D
 var _lane_mats: Array = []
@@ -65,23 +67,32 @@ func clear() -> void:
 
 
 func _process(_delta: float) -> void:
-	# Fade subject labels by camera distance — nearby commits stay readable,
-	# far ones dissolve instead of cluttering.
+	# Keep labels anchored to their commit in screen space (so text always
+	# sits beside the node at any orbit angle) and fade them with distance —
+	# nearby commits stay readable, far ones dissolve instead of cluttering.
 	if _labels.is_empty():
 		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var cp := cam.global_position
+	var cb := cam.global_transform.basis
 	for e in _labels:
 		var d: float = e["pos"].distance_to(cp)
 		var a: float = clampf(1.0 - (d - 22.0) / 38.0, 0.0, 1.0)
 		var l: Label3D = e["label"]
+		var bg: MeshInstance3D = e["bg"]
 		l.visible = a > 0.04
-		if l.visible:
-			var c := l.modulate
-			c.a = a
-			l.modulate = c
+		bg.visible = l.visible
+		if not l.visible:
+			continue
+		var c := l.modulate
+		c.a = a
+		l.modulate = c
+		bg.transparency = 1.0 - 0.85 * a
+		l.position = e["pos"] + cb.x * e["dx"] + cb.y * e["dy"]
+		var center: Vector3 = l.position if e["centered"] else l.position + cb.x * (e["w"] * 0.5 + 0.09)
+		bg.position = center - cb.z * 0.06
 
 
 ## Lane assignment: children are visited before parents (log is topo-ordered).
@@ -184,6 +195,15 @@ func _spawn() -> void:
 	_stash_mat.emission_energy_multiplier = 0.3
 	_stash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
+	_label_quad = QuadMesh.new()
+	_label_quad.size = Vector2.ONE
+
+	_label_bg_mat = StandardMaterial3D.new()
+	_label_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_label_bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_label_bg_mat.albedo_color = Color(0.01, 0.012, 0.02, 0.85)
+	_label_bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+
 	_lane_mats.clear()
 	for col in PALETTE:
 		var m := StandardMaterial3D.new()
@@ -264,27 +284,47 @@ func _spawn_grid() -> void:
 
 
 func _add_ref_label(c: Dictionary) -> void:
-	var l := Label3D.new()
-	l.text = "  ".join(PackedStringArray(c["decorations"]))
-	l.pixel_size = 0.014
-	l.outline_size = 6
-	l.position = c["pos"] + Vector3(0.35, 0.42, 0)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.modulate = Color(1.0, 0.9, 0.6)
-	add_child(l)
+	_spawn_label(c["pos"], "  ".join(PackedStringArray(c["decorations"])),
+		0.014, Color(1.0, 0.9, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 0.0, 0.5)
 
 
 func _add_subject_label(c: Dictionary) -> void:
+	_spawn_label(c["pos"], c["subject"].left(64),
+		0.0085, Color(0.85, 0.88, 0.95), HORIZONTAL_ALIGNMENT_LEFT, 0.45, -0.02)
+
+
+## Billboarded text on a dark backing plate. `dx`/`dy` are screen-space
+## offsets applied in the camera basis every frame (see _process); for
+## left-aligned text the plate is centered on the text, not the anchor.
+func _spawn_label(anchor: Vector3, text: String, pixel: float, tint: Color,
+		align: HorizontalAlignment, dx: float, dy: float) -> void:
 	var l := Label3D.new()
-	l.text = c["subject"].left(64)
-	l.pixel_size = 0.0085
+	l.text = text
+	l.pixel_size = pixel
 	l.outline_size = 4
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	l.position = c["pos"] + Vector3(0.5, -0.02, 0)
+	l.outline_modulate = Color(0.0, 0.0, 0.0, 0.9)
+	l.horizontal_alignment = align
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.modulate = Color(0.85, 0.88, 0.95)
+	l.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	l.modulate = tint
+	l.position = anchor
 	add_child(l)
-	_labels.append({ "label": l, "pos": c["pos"] })
+
+	var font := l.font if l.font else ThemeDB.fallback_font
+	var w: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.font_size).x * pixel
+	var h := (float(l.font_size) + l.outline_size * 2.0) * pixel
+
+	var bg := MeshInstance3D.new()
+	bg.mesh = _label_quad
+	bg.scale = Vector3(w + 0.18, h + 0.08, 1.0)
+	bg.material_override = _label_bg_mat
+	bg.position = anchor
+	add_child(bg)
+
+	_labels.append({
+		"label": l, "bg": bg, "pos": anchor, "dx": dx, "dy": dy,
+		"w": w, "h": h, "centered": align == HORIZONTAL_ALIGNMENT_CENTER,
+	})
 
 
 func _spawn_edge(a: Vector3, b: Vector3, mat: Material) -> void:

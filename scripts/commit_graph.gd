@@ -1,5 +1,8 @@
 class_name CommitGraph
 extends Node3D
+
+signal commit_selected(commit: Dictionary)
+
 ## Builds the 3D commit graph.
 ## Layout: Y = time (newest on top); each branch lane gets its own vertical
 ## column fanned into depth (X/Z lane fan), so commits in a branch form a
@@ -20,6 +23,12 @@ const PALETTE := [
 	Color("#a1887f"), Color("#90a4ae"), Color("#aed581"), Color("#64b5f6"),
 ]
 
+## Okabe–Ito colorblind-safe set.
+const PALETTE_CB := [
+	Color("#0072B2"), Color("#E69F00"), Color("#009E73"), Color("#F0E442"),
+	Color("#56B4E9"), Color("#CC79A7"), Color("#D55E00"), Color("#999999"),
+]
+
 var commits: Array = []
 var positions := {}          # sha -> Vector3
 var bounds := AABB()
@@ -27,6 +36,14 @@ var bounds := AABB()
 var _lane_count := 0
 var _lane_center := 0.0
 var plates_enabled := false
+var flat_mode := false
+var label_scale := 1.0
+
+var _palette: Array = PALETTE
+var _node_by_sha := {}
+var _markers := {}               # sha -> MeshInstance3D (annotation pin)
+var _annotated := {}             # sha -> true
+var _selected_commit := {}
 
 var _edges := []             # [child_sha, parent_sha]
 var _pickers := []           # { pos, commit, node }
@@ -62,6 +79,9 @@ func clear() -> void:
 	_pickers = []
 	_labels = []
 	_selected = null
+	_selected_commit = {}
+	_node_by_sha = {}
+	_markers = {}
 	_edge_lane_mats = {}
 	_lane_count = 0
 	bounds = AABB()
@@ -91,7 +111,7 @@ func _process(_delta: float) -> void:
 		c.a = a
 		l.modulate = c
 		bg.transparency = 1.0 - 0.85 * a
-		l.position = e["pos"] + cb.x * e["dx"] + cb.y * e["dy"]
+		l.position = e["pos"] + cb.x * e["dx"] * label_scale + cb.y * e["dy"] * label_scale
 		bg.position = l.position - cb.z * 0.06
 
 
@@ -164,7 +184,37 @@ func _layout() -> void:
 
 
 func _lane_pos(lane: int, row: int) -> Vector3:
+	if flat_mode:
+		return Vector3((lane - _lane_center) * 2.2, -row * ROW_Y, 0.0)
 	return Vector3((lane - _lane_center) * FAN_X, -row * ROW_Y, (_lane_center - lane) * FAN_Z)
+
+
+func set_flat_mode(flat: bool) -> void:
+	flat_mode = flat
+	_rebuild()
+
+
+func set_colorblind(cb: bool) -> void:
+	_palette = PALETTE_CB if cb else PALETTE
+	_rebuild()
+
+
+func set_label_scale(f: float) -> void:
+	label_scale = f
+	for e in _labels:
+		e["label"].pixel_size = e["pixel"] * f
+		e["bg"].scale = Vector3(e["w"] * f + 0.22, e["h"] * f + 0.1, 1.0)
+
+
+func _rebuild() -> void:
+	if not commits.is_empty():
+		var sel: String = _selected_commit.get("sha", "")
+		build(commits)
+		if sel != "":
+			for c in commits:
+				if c["sha"] == sel:
+					select_commit(c)
+					break
 
 
 func _spawn() -> void:
@@ -205,7 +255,7 @@ func _spawn() -> void:
 	_label_bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 
 	_lane_mats.clear()
-	for col in PALETTE:
+	for col in _palette:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = col
 		m.emission_enabled = true
@@ -235,6 +285,9 @@ func _spawn() -> void:
 		node.set_meta("mat", mat)
 		add_child(node)
 		_pickers.append({ "pos": c["pos"], "commit": c, "node": node })
+		_node_by_sha[c["sha"]] = node
+		if _annotated.has(c["sha"]):
+			_spawn_marker(c["sha"])
 		if not c["decorations"].is_empty():
 			_add_ref_label(c)
 		if labelled < LABEL_LIMIT:
@@ -350,15 +403,17 @@ func _spawn_label(anchor: Vector3, text: String, pixel: float, tint: Color,
 
 	var bg := MeshInstance3D.new()
 	bg.mesh = _label_quad
-	bg.scale = Vector3(w + 0.22, h + 0.1, 1.0)
+	bg.scale = Vector3(w * label_scale + 0.22, h * label_scale + 0.1, 1.0)
 	bg.material_override = _label_bg_mat
 	bg.visible = plates_enabled
 	bg.position = anchor
 	add_child(bg)
+	l.pixel_size = pixel * label_scale
 
 	_labels.append({
 		"label": l, "bg": bg, "pos": anchor,
 		"dx": gap + w * 0.5 if gap > 0.0 else 0.0, "dy": dy,
+		"pixel": pixel, "w": w, "h": h,
 	})
 
 
@@ -471,3 +526,81 @@ func clear_highlight() -> void:
 	if _selected:
 		_selected.material_override = _selected.get_meta("mat")
 		_selected = null
+	_selected_commit = {}
+
+
+## Programmatic selection (click-pick, keyboard nav, rebuild restore).
+func select_commit(c: Dictionary) -> void:
+	_selected_commit = c
+	var node: MeshInstance3D = _node_by_sha.get(c["sha"])
+	if node:
+		highlight(node)
+	commit_selected.emit(c)
+
+
+## Keyboard navigation: dy=-1 up (newer), dy=+1 down (older),
+## dx=-1/1 previous/next lane. Picks the cheapest candidate on that axis.
+func navigate(dx: int, dy: int) -> void:
+	if commits.is_empty():
+		return
+	if _selected_commit.is_empty():
+		select_commit(commits[0])
+		return
+	var cur := _selected_commit
+	var best = null
+	var best_cost := 1.0e18
+	for c in commits:
+		if c == cur:
+			continue
+		var cost := -1.0
+		if dx != 0:
+			var dl: int = (c["lane"] - cur["lane"]) * dx
+			if dl > 0:
+				cost = dl * 100.0 + abs(c["row"] - cur["row"])
+		elif dy != 0:
+			var dr: int = (c["row"] - cur["row"]) * dy
+			if dr > 0:
+				cost = dr * 100.0 + abs(c["lane"] - cur["lane"])
+		if cost >= 0.0 and cost < best_cost:
+			best_cost = cost
+			best = c
+	if best:
+		select_commit(best)
+
+
+func selected_commit() -> Dictionary:
+	return _selected_commit
+
+
+## .gkraken annotations: pin marker on the commit column.
+func set_annotation(sha: String, on: bool) -> void:
+	if on:
+		_annotated[sha] = true
+		if not _markers.has(sha):
+			_spawn_marker(sha)
+	else:
+		_annotated.erase(sha)
+		if _markers.has(sha):
+			_markers[sha].queue_free()
+			_markers.erase(sha)
+
+
+func _spawn_marker(sha: String) -> void:
+	if not positions.has(sha):
+		return
+	var m := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.09
+	mesh.height = 0.18
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	m.mesh = mesh
+	m.position = positions[sha] + Vector3(0, 0.45, 0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.85, 0.4)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.85, 0.4)
+	mat.emission_energy_multiplier = 1.2
+	m.material_override = mat
+	add_child(m)
+	_markers[sha] = m

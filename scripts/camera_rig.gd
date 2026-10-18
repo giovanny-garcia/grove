@@ -1,12 +1,13 @@
 class_name CameraRig
 extends Node3D
-## Orbit camera: L/R-drag orbits, MMB-drag pans, wheel zooms, left click selects.
+## Orbit camera: left click selects, R-drag orbits, MMB-drag pans, wheel zooms.
 
 signal clicked(screen_pos: Vector2)
 
 var yaw := 0.45
 var pitch := -0.3
 var distance := 30.0
+var motion_enabled := true
 var camera: Camera3D
 
 var _drag_button := -1
@@ -26,6 +27,11 @@ func _process(_delta: float) -> void:
 
 
 func focus_on(pos: Vector3) -> void:
+	if not motion_enabled:
+		position = pos
+		if distance > 24.0:
+			distance = 16.0
+		return
 	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "position", pos, 0.55)
 	if distance > 24.0:
@@ -48,12 +54,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					clicked.emit(event.position)
 				_drag_button = -1
 	elif event is InputEventMouseMotion:
-		if _drag_button == MOUSE_BUTTON_LEFT or _drag_button == MOUSE_BUTTON_RIGHT:
+		if _drag_button == MOUSE_BUTTON_RIGHT:
 			yaw -= event.relative.x * 0.01
 			pitch = clampf(pitch - event.relative.y * 0.01, -1.45, 1.45)
 			_moved = true
 		elif _drag_button == MOUSE_BUTTON_MIDDLE:
 			position += (-transform.basis.x * event.relative.x + transform.basis.y * event.relative.y) * distance * 0.002
+			_moved = true
+		elif _drag_button == MOUSE_BUTTON_LEFT:
 			_moved = true
 	_update()
 

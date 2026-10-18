@@ -1,15 +1,20 @@
 extends Node
 ## Async git CLI backend. Parses `git log --all` into commit dictionaries:
 ## { sha, parents: PackedStringArray, author, email, timestamp,
-##   decorations: Array, subject, insertions, deletions, files_changed }
+##   decorations: Array, subject, body, insertions, deletions,
+##   files_changed, is_merge, is_squash, is_stash }
+## Also owns the repo's .gkraken/annotations.json sidecar.
 
-signal history_loaded(commits: Array, error: String)
+signal history_loaded(commits: Array, error: String, annotations: Dictionary)
+signal diff_loaded(sha: String, files: Array)
+signal annotations_changed(annotations: Dictionary)
 signal checkout_finished(ok: bool, message: String)
 
 const MAX_COMMITS := 5000
 
 var _task_id := -1
 var _repo_path := ""
+var _annotations := {}
 var _squash_re := RegEx.create_from_string("\\(#\\d+\\)$")
 var _stash_re := RegEx.create_from_string("^(WIP on |index on |untracked files on |On [^:]+: )")
 
@@ -27,14 +32,39 @@ func checkout(target: String) -> void:
 	_task_id = WorkerThreadPool.add_task(_task_checkout.bind(_repo_path, target))
 
 
+func load_diff(sha: String, base: String) -> void:
+	if _task_id != -1:
+		return
+	_task_id = WorkerThreadPool.add_task(_task_diff.bind(sha, base))
+
+
 func is_busy() -> bool:
 	return _task_id != -1
+
+
+func get_annotation(sha: String) -> Dictionary:
+	return _annotations.get(sha, {})
+
+
+## GKraken-sidecar notes (repo/.gkraken/annotations.json) — app-specific
+## context users can attach to commits without touching git history.
+func save_annotation(sha: String, note: String) -> void:
+	if note == "":
+		_annotations.erase(sha)
+	else:
+		_annotations[sha] = { "note": note }
+	var dir := _repo_path.path_join(".gkraken")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var f := FileAccess.open(dir.path_join("annotations.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify({ "annotations": _annotations }, "\t"))
+	f.close()
+	annotations_changed.emit(_annotations)
 
 
 func _task_load_history(repo_path: String) -> void:
 	var res := _run_git(repo_path, ["rev-parse", "--is-inside-work-tree"])
 	if res.code != 0 or res.stdout.strip_edges() != "true":
-		call_deferred("_emit_done", [], "Not a git repository: %s" % repo_path)
+		call_deferred("_emit_done", [], "Not a git repository: %s" % repo_path, {})
 		return
 
 	var log_res := _run_git(repo_path, [
@@ -43,10 +73,11 @@ func _task_load_history(repo_path: String) -> void:
 		"--numstat",
 	])
 	if log_res.code != 0:
-		call_deferred("_emit_done", [], "git log failed: %s" % log_res.stdout.strip_edges())
+		call_deferred("_emit_done", [], "git log failed: %s" % log_res.stdout.strip_edges(), {})
 		return
 
-	call_deferred("_emit_done", _parse_log(log_res.stdout), "")
+	_annotations = _load_annotations(repo_path)
+	call_deferred("_emit_done", _parse_log(log_res.stdout), "", _annotations)
 
 
 func _task_checkout(repo_path: String, target: String) -> void:
@@ -54,14 +85,37 @@ func _task_checkout(repo_path: String, target: String) -> void:
 	call_deferred("_emit_checkout", res.code == 0, res.stdout.strip_edges())
 
 
-func _emit_done(commits: Array, error: String) -> void:
+func _task_diff(sha: String, base: String) -> void:
+	var args := PackedStringArray(["show", "--format=", "--patch", sha])
+	if base != "":
+		args = PackedStringArray(["diff", base, sha])
+	var res := _run_git(_repo_path, args)
+	call_deferred("_emit_diff", sha, _parse_diff(res.stdout) if res.code == 0 else [])
+
+
+func _load_annotations(repo_path: String) -> Dictionary:
+	var f := FileAccess.open(repo_path.path_join(".gkraken/annotations.json"), FileAccess.READ)
+	if f == null:
+		return {}
+	var parsed = JSON.parse_string(f.get_as_text())
+	if typeof(parsed) == TYPE_DICTIONARY and parsed.has("annotations"):
+		return parsed["annotations"]
+	return {}
+
+
+func _emit_done(commits: Array, error: String, annotations: Dictionary) -> void:
 	_task_id = -1
-	history_loaded.emit(commits, error)
+	history_loaded.emit(commits, error, annotations)
 
 
 func _emit_checkout(ok: bool, message: String) -> void:
 	_task_id = -1
 	checkout_finished.emit(ok, message)
+
+
+func _emit_diff(sha: String, files: Array) -> void:
+	_task_id = -1
+	diff_loaded.emit(sha, files)
 
 
 func _run_git(repo_path: String, args: PackedStringArray) -> Dictionary:
@@ -114,6 +168,23 @@ func _parse_log(text: String) -> Array:
 				or "refs/stash" in ", ".join(PackedStringArray(commit["decorations"]))
 		commits.append(commit)
 	return commits
+
+
+## `git show --patch` / `git diff` output -> [{path, lines}]
+func _parse_diff(text: String) -> Array:
+	var files := []
+	var cur = null
+	for line in text.split("\n"):
+		if line.begins_with("diff --git"):
+			cur = { "path": line.split(" b/")[-1].strip_edges(), "lines": PackedStringArray() }
+			files.append(cur)
+		elif cur != null:
+			if line.begins_with("index ") or line.begins_with("old mode") \
+					or line.begins_with("new mode") or line.begins_with("similarity index") \
+					or line.begins_with("rename "):
+				continue
+			cur["lines"].append(line)
+	return files
 
 
 func _is_num(s: String) -> bool:

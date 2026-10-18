@@ -4,8 +4,8 @@ extends Node3D
 
 signal clicked(screen_pos: Vector2)
 
-var yaw := 0.0
-var pitch := -0.35
+var yaw := 0.45
+var pitch := -0.3
 var distance := 30.0
 var camera: Camera3D
 

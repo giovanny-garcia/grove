@@ -1,13 +1,15 @@
 class_name CommitGraph
 extends Node3D
 ## Builds the 3D commit graph.
-## Layout: Y = time (newest on top), X = branch lane, Z = change volume
-## (log-scaled insertions+deletions pulled off the graph wall into depth).
-## Shape: sphere = commit, diamond = merge. Color = lane (edges too).
+## Layout: Y = time (newest on top); each branch lane gets its own vertical
+## column fanned into depth (X/Z lane fan), so commits in a branch form a
+## straight line and only branch/merge edges curve through space.
+## Change volume scales node size only. Shape: sphere = commit,
+## diamond = merge, flattened sphere = squash merge, ghost = stash.
 
-const LANE_X := 2.0
+const FAN_X := 1.2
+const FAN_Z := 2.6
 const ROW_Y := 1.6
-const DEPTH_Z := 8.0
 const NODE_R := 0.22
 const EDGE_R := 0.05
 const LABEL_LIMIT := 600
@@ -21,6 +23,9 @@ const PALETTE := [
 var commits: Array = []
 var positions := {}          # sha -> Vector3
 var bounds := AABB()
+
+var _lane_count := 0
+var _lane_center := 0.0
 
 var _edges := []             # [child_sha, parent_sha]
 var _pickers := []           # { pos, commit, node }
@@ -55,6 +60,7 @@ func clear() -> void:
 	_labels = []
 	_selected = null
 	_edge_lane_mats = {}
+	_lane_count = 0
 	bounds = AABB()
 
 
@@ -132,18 +138,22 @@ func _layout() -> void:
 		if not lane_continues:
 			free_lanes.append(lane)
 
-	var x_off := maxi(next_lane - 1, 0) * LANE_X * 0.5
+	_lane_count = next_lane
+	_lane_center = (next_lane - 1) * 0.5
 	var first := true
 	for c in commits:
 		var churn := float(c["insertions"] + c["deletions"])
-		var zfrac: float = log(1.0 + churn) / log(1.0 + float(max_churn))
-		var pos := Vector3(c["lane"] * LANE_X - x_off, -c["row"] * ROW_Y, zfrac * DEPTH_Z)
+		c["zfrac"] = log(1.0 + churn) / log(1.0 + float(max_churn))
+		var pos := _lane_pos(c["lane"], c["row"])
 		c["pos"] = pos
-		c["zfrac"] = zfrac
 		positions[c["sha"]] = pos
 		bounds = AABB(pos, Vector3.ZERO) if first else bounds.expand(pos)
 		first = false
 	bounds = bounds.grow(2.0)
+
+
+func _lane_pos(lane: int, row: int) -> Vector3:
+	return Vector3((lane - _lane_center) * FAN_X, -row * ROW_Y, (_lane_center - lane) * FAN_Z)
 
 
 func _spawn() -> void:
@@ -224,32 +234,23 @@ func _edge_mat(lane: int) -> Material:
 	return _edge_lane_mats[lane]
 
 
-## Graph wall: faint grid on the X/Y plane (columns = lanes, rows = time)
-## that commits get pulled off of in +Z by change volume.
+## Lane rails: one faint vertical line per branch column, so each branch
+## reads as beads on a rail and depth reads as branch separation.
 func _spawn_grid() -> void:
-	if commits.is_empty():
+	if commits.is_empty() or _lane_count == 0:
 		return
-	var x0 := bounds.position.x
-	var x1 := bounds.position.x + bounds.size.x
-	var y0 := bounds.position.y
-	var y1 := bounds.position.y + bounds.size.y
-	var z := -0.25
+	var y0 := -commits.size() * ROW_Y
+	var y1 := ROW_Y * 0.5
 	var verts := PackedVector3Array()
-	var x := roundi(x0 / LANE_X) * LANE_X
-	while x <= x1 + 0.01:
-		verts.append(Vector3(x, y0, z))
-		verts.append(Vector3(x, y1, z))
-		x += LANE_X
-	var y := roundi(y0 / ROW_Y) * ROW_Y
-	while y <= y1 + 0.01:
-		verts.append(Vector3(x0, y, z))
-		verts.append(Vector3(x1, y, z))
-		y += ROW_Y
+	for l in _lane_count:
+		var p := _lane_pos(l, 0) + Vector3(0, 0, -0.4)
+		verts.append(Vector3(p.x, y0, p.z))
+		verts.append(Vector3(p.x, y1, p.z))
 
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.55, 0.65, 0.8, 0.05)
+	m.albedo_color = Color(0.55, 0.65, 0.8, 0.1)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)

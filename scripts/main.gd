@@ -137,7 +137,7 @@ func _build_ui() -> void:
 	legend.offset_top = -34
 	legend.offset_bottom = -8
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	legend.text = "Y time · X lane · Z churn — spheres commits, diamonds merges, flattened squash-merges, ghost stash"
+	legend.text = "Y time · each lane = one branch rail fanned in depth · node size = churn — diamonds merges, flattened squash, ghost stash"
 	legend.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	layer.add_child(legend)
 

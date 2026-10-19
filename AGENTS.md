@@ -7,19 +7,27 @@ Godot 4.6 project (GDScript). No build step; runs directly.
 - `scenes/main.tscn` — single scene, root `Node3D` with `scripts/main.gd`
 - `scripts/git_service.gd` — autoload `GitService`; runs `git -C <repo> log --all --numstat`
   on a `WorkerThreadPool` task, emits `history_loaded(commits, error)`
+- `scripts/git_ops.gd` — autoload `GitOps`; mutating ops (commit/rebase/merge/
+  cherry-pick/reset/checkout/branch) serialized on a queue. Snapshots HEAD
+  before each op → `undo()`/`redo()` restore via reset/checkout/ref-update.
 - `scripts/commit_graph.gd` — `CommitGraph`: lane assignment + mesh spawning
 - `scripts/camera_rig.gd` — `CameraRig`: orbit/pan/zoom, emits `clicked` for picking
 - `scripts/main.gd` — wiring + UI built in code
 - `tools/debug_git.gd` — synchronous parser probe (`-s res://tools/debug_git.gd`)
+- `tools/test_ops.gd` — headless ops/undo harness on a scratch repo
+  (`-s res://tools/test_ops.gd`) → prints `OPS_OK` / `OPS_FAIL`
 
 ## Verify
 
 Godot binary:
-`"$LOCALAPPDATA"`-equivalent: `~/AppData/Roaming/Godot/app_userdata/Godots/versions/Godot_v4_6_2-stable_win64_exe/Godot_v4.6.2-stable_win64.exe`
+- Windows: `~/AppData/Roaming/Godot/app_userdata/Godots/versions/Godot_v4_6_2-stable_win64_exe/Godot_v4.6.2-stable_win64.exe`
+- macOS: `~/Library/Application Support/Godot/app_userdata/Godots/versions/Godot_v4.6.2-stable_macos.universal/Godot.app/Contents/MacOS/Godot`
 
 - Parse check: `godot --headless --editor --quit --path <project>`
 - Smoke test: `godot --headless --path <project> -- --smoke-test` → prints
   `SMOKE_OK <n>` after the graph loads, then quits.
+- Ops test: `godot --headless --path <project> -s res://tools/test_ops.gd`
+  → prints `OPS_OK` after commit/undo/redo/branch/checkout/rebase chain.
 
 ## Conventions
 

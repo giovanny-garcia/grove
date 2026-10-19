@@ -11,11 +11,21 @@ var details_text: RichTextLabel
 var checkout_button: Button
 var note_edit: LineEdit
 var diff_list: VBoxContainer
+var commit_edit: LineEdit
+var undo_button: Button
+var redo_button: Button
+
+var _prompt_dlg: ConfirmationDialog
+var _prompt_edit: LineEdit
+var _prompt_cb: Callable
+var _confirm_dlg: ConfirmationDialog
+var _confirm_cb: Callable
 
 var _selected_sha := ""
 var _annotations := {}
 var _ui_scale := 1.0
 var _mono_font: SystemFont
+var _commit_pending := false
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
 
@@ -36,9 +46,11 @@ func _ready() -> void:
 
 	_build_ui()
 	GitService.history_loaded.connect(_on_history_loaded)
-	GitService.checkout_finished.connect(_on_checkout_finished)
 	GitService.diff_loaded.connect(_on_diff_loaded)
 	GitService.annotations_changed.connect(_on_annotations_changed)
+	GitOps.op_started.connect(func(l: String) -> void: status_label.text = " %s…" % l)
+	GitOps.op_finished.connect(_on_op_finished)
+	GitOps.stacks_changed.connect(_refresh_undo_ui)
 
 	path_edit.text = ProjectSettings.globalize_path("res://")
 	_load_repo()
@@ -108,6 +120,29 @@ func _build_ui() -> void:
 	load_button.pressed.connect(_load_repo)
 	row.add_child(load_button)
 
+	commit_edit = LineEdit.new()
+	commit_edit.placeholder_text = "Commit message…"
+	commit_edit.custom_minimum_size = Vector2(180, 0)
+	commit_edit.text_submitted.connect(func(_t: String) -> void: _commit_all())
+	row.add_child(commit_edit)
+
+	var commit_button := Button.new()
+	commit_button.text = "Commit all"
+	commit_button.pressed.connect(_commit_all)
+	row.add_child(commit_button)
+
+	undo_button = Button.new()
+	undo_button.text = "⟲"
+	undo_button.disabled = true
+	undo_button.pressed.connect(func() -> void: GitOps.undo())
+	row.add_child(undo_button)
+
+	redo_button = Button.new()
+	redo_button.text = "⟳"
+	redo_button.disabled = true
+	redo_button.pressed.connect(func() -> void: GitOps.redo())
+	row.add_child(redo_button)
+
 	row.add_child(_check("3D fan", true, func(on: bool) -> void: graph.set_flat_mode(not on)))
 	row.add_child(_check("Plates", false, func(on: bool) -> void: graph.set_plates(on)))
 	row.add_child(_check("CB colors", false, func(on: bool) -> void: graph.set_colorblind(on)))
@@ -169,6 +204,17 @@ func _build_ui() -> void:
 	checkout_button.pressed.connect(_on_checkout_pressed)
 	vb.add_child(checkout_button)
 
+	var actions := HBoxContainer.new()
+	vb.add_child(actions)
+	for spec in [
+		["Branch", _act_branch], ["Pick", _act_pick],
+		["Rebase", _act_rebase], ["Reset", _act_reset], ["Revert", _act_revert],
+	]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.pressed.connect(spec[1])
+		actions.add_child(b)
+
 	vb.add_child(HSeparator.new())
 	var changes_lbl := Label.new()
 	changes_lbl.text = "Changes"
@@ -202,9 +248,37 @@ func _build_ui() -> void:
 	legend.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	layer.add_child(legend)
 
+	_prompt_dlg = ConfirmationDialog.new()
+	_prompt_dlg.title = "Name"
+	_prompt_edit = LineEdit.new()
+	_prompt_edit.custom_minimum_size = Vector2(260, 0)
+	_prompt_dlg.add_child(_prompt_edit)
+	_prompt_dlg.register_text_enter(_prompt_edit)
+	_prompt_dlg.confirmed.connect(func() -> void:
+		if _prompt_cb.is_valid() and _prompt_edit.text.strip_edges() != "":
+			_prompt_cb.call(_prompt_edit.text.strip_edges()))
+	layer.add_child(_prompt_dlg)
+
+	_confirm_dlg = ConfirmationDialog.new()
+	_confirm_dlg.confirmed.connect(func() -> void:
+		if _confirm_cb.is_valid():
+			_confirm_cb.call())
+	layer.add_child(_confirm_dlg)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
+		if event.is_command_or_control_pressed():
+			match event.keycode:
+				KEY_Z:
+					if event.shift_pressed:
+						GitOps.redo()
+					else:
+						GitOps.undo()
+					return
+				KEY_Y:
+					GitOps.redo()
+					return
 		match event.keycode:
 			KEY_ESCAPE:
 				get_tree().quit()
@@ -232,6 +306,7 @@ func _load_repo() -> void:
 	load_button.disabled = true
 	status_label.text = " Loading…"
 	details_panel.visible = false
+	GitOps.set_repo(path_edit.text.strip_edges())
 	GitService.load_history(path_edit.text.strip_edges())
 
 
@@ -391,19 +466,81 @@ func _add_diff_file(f: Dictionary) -> void:
 
 
 func _on_checkout_pressed() -> void:
-	if _selected_sha == "" or GitService.is_busy():
+	if _selected_sha == "" or GitOps.is_busy():
 		return
 	checkout_button.disabled = true
-	status_label.text = " Checking out %s…" % _selected_sha.substr(0, 8)
-	GitService.checkout(_selected_sha)
+	GitOps.checkout(_selected_sha)
 
 
-func _on_checkout_finished(ok: bool, message: String) -> void:
+func _commit_all() -> void:
+	var msg := commit_edit.text.strip_edges()
+	if msg == "" or GitOps.is_busy():
+		return
+	_commit_pending = true
+	GitOps.commit_all(msg)
+
+
+func _act_branch() -> void:
+	if _selected_sha == "":
+		return
+	_prompt("New branch at %s" % _selected_sha.substr(0, 8), "branch-name",
+		func(name: String) -> void: GitOps.create_branch(name, _selected_sha))
+
+
+func _act_pick() -> void:
+	if _selected_sha != "":
+		GitOps.cherry_pick(_selected_sha)
+
+
+func _act_rebase() -> void:
+	if _selected_sha != "":
+		_confirm("Rebase current branch onto %s?" % _selected_sha.substr(0, 8),
+			func() -> void: GitOps.rebase(_selected_sha))
+
+
+func _act_reset() -> void:
+	if _selected_sha != "":
+		_confirm("Hard reset to %s? Uncommitted changes will be lost." % _selected_sha.substr(0, 8),
+			func() -> void: GitOps.reset_to(_selected_sha))
+
+
+func _act_revert() -> void:
+	if _selected_sha != "":
+		GitOps.revert(_selected_sha)
+
+
+func _prompt(title: String, placeholder: String, cb: Callable) -> void:
+	_prompt_dlg.title = title
+	_prompt_edit.text = ""
+	_prompt_edit.placeholder_text = placeholder
+	_prompt_cb = cb
+	_prompt_dlg.popup_centered()
+	_prompt_edit.grab_focus()
+
+
+func _confirm(text: String, cb: Callable) -> void:
+	_confirm_dlg.dialog_text = text
+	_confirm_cb = cb
+	_confirm_dlg.popup_centered()
+
+
+func _refresh_undo_ui() -> void:
+	undo_button.disabled = not GitOps.can_undo()
+	redo_button.disabled = not GitOps.can_redo()
+	undo_button.tooltip_text = "Undo %s" % GitOps.undo_label() if GitOps.can_undo() else "Nothing to undo"
+	redo_button.tooltip_text = "Redo %s" % GitOps.redo_label() if GitOps.can_redo() else "Nothing to redo"
+
+
+func _on_op_finished(label: String, ok: bool, message: String) -> void:
 	checkout_button.disabled = false
+	if _commit_pending:
+		_commit_pending = false
+		if ok:
+			commit_edit.clear()
 	if ok:
-		status_label.text = " Checked out %s" % _selected_sha.substr(0, 8)
+		status_label.text = " %s ✓" % label
 	else:
-		status_label.text = " Checkout failed: %s" % message.left(120)
+		status_label.text = " %s failed: %s" % [label, message.left(140)]
 	_load_repo()
 
 

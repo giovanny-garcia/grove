@@ -11,3 +11,6 @@ export_presets.cfg
 # Mono
 .mono/
 data_*/
+
+# Stray JS tooling artifacts (not part of this Godot project)
+package-lock.json

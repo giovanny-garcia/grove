@@ -13,7 +13,12 @@ var _sha3 := ""
 
 
 func _initialize() -> void:
-	_repo = "/tmp/gkraken_ops_%d" % (int(Time.get_unix_time_from_system() * 1000) % 100000000)
+	var tmp := OS.get_environment("TEMP")
+	if tmp == "":
+		tmp = OS.get_environment("TMPDIR")
+	if tmp == "":
+		tmp = "/tmp"
+	_repo = "%s/gkraken_ops_%d" % [tmp, int(Time.get_unix_time_from_system() * 1000) % 100000000]
 	DirAccess.make_dir_recursive_absolute(_repo)
 	_git(["init"])
 	_git(["config", "user.email", "t@t"])

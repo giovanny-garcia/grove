@@ -3,8 +3,12 @@ extends Node3D
 var rig: CameraRig
 var graph: CommitGraph
 
+const CFG_PATH := "user://gkraken.cfg"
+const MAX_RECENT := 12
+
 var path_edit: LineEdit
 var load_button: Button
+var repo_picker: OptionButton
 var status_label: Label
 var details_panel: PanelContainer
 var details_text: RichTextLabel
@@ -27,12 +31,18 @@ var _ui_scale := 1.0
 var _mono_font: SystemFont
 var _commit_pending := false
 
+var _recent: Array = []
+var _last_repo := ""
+var _suppress_picker := false
+var _pref := { "flat": false, "plates": false, "cb": false, "motion": true }
+
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
 
 
 func _ready() -> void:
 	_mono_font = SystemFont.new()
 	_mono_font.font_names = PackedStringArray(["Consolas", "Courier New", "Lucida Console", "monospace"])
+	_load_settings()
 
 	_build_environment()
 
@@ -45,6 +55,8 @@ func _ready() -> void:
 	graph.commit_selected.connect(_on_commit_selected)
 
 	_build_ui()
+	_apply_prefs()
+
 	GitService.history_loaded.connect(_on_history_loaded)
 	GitService.diff_loaded.connect(_on_diff_loaded)
 	GitService.annotations_changed.connect(_on_annotations_changed)
@@ -52,7 +64,8 @@ func _ready() -> void:
 	GitOps.op_finished.connect(_on_op_finished)
 	GitOps.stacks_changed.connect(_refresh_undo_ui)
 
-	path_edit.text = ProjectSettings.globalize_path("res://")
+	path_edit.text = _last_repo if _last_repo != "" else ProjectSettings.globalize_path("res://")
+	_refresh_picker()
 	_load_repo()
 
 
@@ -99,11 +112,14 @@ func _build_ui() -> void:
 	top_panel.offset_left = 10
 	top_panel.offset_top = 10
 	top_panel.offset_right = -10
-	top_panel.offset_bottom = 46
+	top_panel.offset_bottom = 84
 	layer.add_child(top_panel)
 
+	var col := VBoxContainer.new()
+	top_panel.add_child(col)
+
 	var row := HBoxContainer.new()
-	top_panel.add_child(row)
+	col.add_child(row)
 
 	var repo_label := Label.new()
 	repo_label.text = " Repo: "
@@ -120,6 +136,11 @@ func _build_ui() -> void:
 	load_button.pressed.connect(_load_repo)
 	row.add_child(load_button)
 
+	var browse := Button.new()
+	browse.text = "Browse…"
+	browse.pressed.connect(_browse_repo.bind(layer))
+	row.add_child(browse)
+
 	commit_edit = LineEdit.new()
 	commit_edit.placeholder_text = "Commit message…"
 	commit_edit.custom_minimum_size = Vector2(180, 0)
@@ -131,43 +152,71 @@ func _build_ui() -> void:
 	commit_button.pressed.connect(_commit_all)
 	row.add_child(commit_button)
 
+	status_label = Label.new()
+	status_label.text = " Loading…"
+	status_label.custom_minimum_size = Vector2(160, 0)
+	status_label.clip_text = true
+	row.add_child(status_label)
+
+	var row2 := HBoxContainer.new()
+	col.add_child(row2)
+
+	var proj_label := Label.new()
+	proj_label.text = "Projects: "
+	row2.add_child(proj_label)
+
+	repo_picker = OptionButton.new()
+	repo_picker.custom_minimum_size = Vector2(260, 0)
+	repo_picker.item_selected.connect(func(i: int) -> void:
+		if _suppress_picker or i >= _recent.size():
+			return
+		path_edit.text = _recent[i]
+		_load_repo())
+	row2.add_child(repo_picker)
+
 	undo_button = Button.new()
 	undo_button.text = "⟲"
 	undo_button.disabled = true
 	undo_button.pressed.connect(func() -> void: GitOps.undo())
-	row.add_child(undo_button)
+	row2.add_child(undo_button)
 
 	redo_button = Button.new()
 	redo_button.text = "⟳"
 	redo_button.disabled = true
 	redo_button.pressed.connect(func() -> void: GitOps.redo())
-	row.add_child(redo_button)
+	row2.add_child(redo_button)
 
-	row.add_child(_check("3D fan", true, func(on: bool) -> void: graph.set_flat_mode(not on)))
-	row.add_child(_check("Plates", false, func(on: bool) -> void: graph.set_plates(on)))
-	row.add_child(_check("CB colors", false, func(on: bool) -> void: graph.set_colorblind(on)))
-	row.add_child(_check("Motion", true, func(on: bool) -> void: rig.motion_enabled = on))
+	row2.add_child(_check("3D fan", not _pref["flat"], func(on: bool) -> void:
+		_pref["flat"] = not on
+		graph.set_flat_mode(not on)
+		_save_settings()))
+	row2.add_child(_check("Plates", _pref["plates"], func(on: bool) -> void:
+		_pref["plates"] = on
+		graph.set_plates(on)
+		_save_settings()))
+	row2.add_child(_check("CB colors", _pref["cb"], func(on: bool) -> void:
+		_pref["cb"] = on
+		graph.set_colorblind(on)
+		_save_settings()))
+	row2.add_child(_check("Motion", _pref["motion"], func(on: bool) -> void:
+		_pref["motion"] = on
+		rig.motion_enabled = on
+		_save_settings()))
 
 	var smaller := Button.new()
 	smaller.text = "A−"
 	smaller.pressed.connect(func() -> void: _set_ui_scale(_ui_scale - 0.1))
-	row.add_child(smaller)
+	row2.add_child(smaller)
 	var bigger := Button.new()
 	bigger.text = "A+"
 	bigger.pressed.connect(func() -> void: _set_ui_scale(_ui_scale + 0.1))
-	row.add_child(bigger)
-
-	status_label = Label.new()
-	status_label.text = " Loading…"
-	status_label.custom_minimum_size = Vector2(180, 0)
-	status_label.clip_text = true
-	row.add_child(status_label)
+	row2.add_child(bigger)
 
 	# ---- details panel ----
 	details_panel = PanelContainer.new()
 	details_panel.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	details_panel.offset_left = -440
-	details_panel.offset_top = 56
+	details_panel.offset_top = 94
 	details_panel.offset_bottom = -40
 	details_panel.visible = false
 	layer.add_child(details_panel)
@@ -298,6 +347,76 @@ func _set_ui_scale(f: float) -> void:
 	_ui_scale = clampf(f, 0.7, 1.8)
 	graph.set_label_scale(_ui_scale)
 	details_text.add_theme_font_size_override("normal_font_size", int(14 * _ui_scale))
+	_save_settings()
+
+
+# ---------- settings / recent projects ----------
+
+func _apply_prefs() -> void:
+	graph.set_flat_mode(_pref["flat"])
+	graph.set_plates(_pref["plates"])
+	graph.set_colorblind(_pref["cb"])
+	rig.motion_enabled = _pref["motion"]
+	_set_ui_scale(_ui_scale)
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(CFG_PATH) != OK:
+		return
+	_last_repo = cfg.get_value("app", "last_repo", "")
+	_recent = cfg.get_value("app", "recent", [])
+	_pref["flat"] = cfg.get_value("ui", "flat", false)
+	_pref["plates"] = cfg.get_value("ui", "plates", false)
+	_pref["cb"] = cfg.get_value("ui", "cb", false)
+	_pref["motion"] = cfg.get_value("ui", "motion", true)
+	_ui_scale = cfg.get_value("ui", "scale", 1.0)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("app", "last_repo", _last_repo)
+	cfg.set_value("app", "recent", _recent)
+	cfg.set_value("ui", "flat", _pref["flat"])
+	cfg.set_value("ui", "plates", _pref["plates"])
+	cfg.set_value("ui", "cb", _pref["cb"])
+	cfg.set_value("ui", "motion", _pref["motion"])
+	cfg.set_value("ui", "scale", _ui_scale)
+	cfg.save(CFG_PATH)
+
+
+func _remember_repo(path: String) -> void:
+	_last_repo = path
+	_recent.erase(path)
+	_recent.push_front(path)
+	if _recent.size() > MAX_RECENT:
+		_recent.resize(MAX_RECENT)
+	_refresh_picker()
+	_save_settings()
+
+
+func _refresh_picker() -> void:
+	_suppress_picker = true
+	repo_picker.clear()
+	for p in _recent:
+		repo_picker.add_item("%s   —   %s" % [p.get_file(), p])
+	var i := _recent.find(path_edit.text)
+	if i >= 0:
+		repo_picker.select(i)
+	_suppress_picker = false
+
+
+func _browse_repo(layer: CanvasLayer) -> void:
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.size = Vector2i(820, 540)
+	fd.dir_selected.connect(func(d: String) -> void:
+		path_edit.text = d
+		_load_repo())
+	layer.add_child(fd)
+	fd.popup_centered()
 
 
 func _load_repo() -> void:
@@ -322,6 +441,7 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 		graph.set_annotation(sha, true)
 	rig.frame_bounds(graph.bounds)
 	status_label.text = " %d commits" % loaded.size()
+	_remember_repo(path_edit.text.strip_edges())
 	_smoke_quit("SMOKE_OK %d" % loaded.size())
 
 

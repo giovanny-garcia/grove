@@ -9,6 +9,7 @@ const MAX_RECENT := 12
 var path_edit: LineEdit
 var load_button: Button
 var repo_picker: OptionButton
+var ref_picker: OptionButton
 var status_label: Label
 var details_panel: PanelContainer
 var details_text: RichTextLabel
@@ -34,6 +35,8 @@ var _commit_pending := false
 var _recent: Array = []
 var _last_repo := ""
 var _suppress_picker := false
+var _ref_tips := {}          # ref name -> sha
+var _ref_names := []
 var _pref := { "flat": false, "plates": false, "cb": false, "motion": true }
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
@@ -185,6 +188,21 @@ func _build_ui() -> void:
 	redo_button.disabled = true
 	redo_button.pressed.connect(func() -> void: GitOps.redo())
 	row2.add_child(redo_button)
+
+	var ref_label := Label.new()
+	ref_label.text = "  Refs: "
+	row2.add_child(ref_label)
+	ref_picker = OptionButton.new()
+	ref_picker.custom_minimum_size = Vector2(200, 0)
+	ref_picker.item_selected.connect(func(i: int) -> void:
+		if _suppress_picker or i >= _ref_names.size():
+			return
+		var sha: String = _ref_tips[_ref_names[i]]
+		for c in graph.commits:
+			if c["sha"] == sha:
+				graph.select_commit(c)
+				return)
+	row2.add_child(ref_picker)
 
 	row2.add_child(_check("3D fan", not _pref["flat"], func(on: bool) -> void:
 		_pref["flat"] = not on
@@ -406,6 +424,23 @@ func _refresh_picker() -> void:
 	_suppress_picker = false
 
 
+func _populate_refs(loaded: Array) -> void:
+	_ref_tips.clear()
+	_ref_names.clear()
+	for c in loaded:
+		for d in c["decorations"]:
+			var name: String = d.replace("HEAD -> ", "")
+			if not _ref_tips.has(name):
+				_ref_tips[name] = c["sha"]
+				_ref_names.append(name)
+	_ref_names.sort()
+	_suppress_picker = true
+	ref_picker.clear()
+	for n in _ref_names:
+		ref_picker.add_item(n)
+	_suppress_picker = false
+
+
 func _browse_repo(layer: CanvasLayer) -> void:
 	var fd := FileDialog.new()
 	fd.file_mode = FileDialog.FILE_MODE_OPEN_DIR
@@ -441,6 +476,7 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 		graph.set_annotation(sha, true)
 	rig.frame_bounds(graph.bounds)
 	status_label.text = " %d commits" % loaded.size()
+	_populate_refs(loaded)
 	_remember_repo(path_edit.text.strip_edges())
 	_smoke_quit("SMOKE_OK %d" % loaded.size())
 

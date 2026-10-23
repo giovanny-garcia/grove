@@ -14,3 +14,8 @@ data_*/
 
 # Stray JS tooling artifacts (not part of this Godot project)
 package-lock.json
+.devin/waves/*/state.json
+.devin/waves/*/status.json
+.devin/waves/*/dashboard.html
+.devin/waves/*/reports/
+.devin/waves/*/watch.log

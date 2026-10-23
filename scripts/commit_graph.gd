@@ -29,6 +29,14 @@ const PALETTE_CB := [
 	Color("#56B4E9"), Color("#CC79A7"), Color("#D55E00"), Color("#999999"),
 ]
 
+## Conventional-commit type -> subject label tint.
+const TYPE_TINTS := {
+	"feat": Color("#81c784"), "fix": Color("#ef9a9a"), "docs": Color("#64b5f6"),
+	"test": Color("#4db6ac"), "ci": Color("#ffb74d"), "build": Color("#ffb74d"),
+	"refactor": Color("#ba68c8"), "perf": Color("#fff176"), "style": Color("#90a4ae"),
+	"chore": Color("#8d9db6"), "revert": Color("#ef9a9a"), "merge": Color("#ffb74d"),
+}
+
 var commits: Array = []
 var positions := {}          # sha -> Vector3
 var bounds := AABB()
@@ -377,7 +385,19 @@ func _add_ref_label(c: Dictionary) -> void:
 
 func _add_subject_label(c: Dictionary) -> void:
 	_spawn_label(c["pos"], c["subject"].left(64),
-		0.0085, Color(0.85, 0.88, 0.95), -0.02, 0.45)
+		0.0085, _subject_tint(c["subject"]), -0.02, 0.45)
+
+
+func _subject_tint(subject: String) -> Color:
+	var colon := subject.find(":")
+	if colon == -1:
+		return Color(0.85, 0.88, 0.95)
+	var head := subject.substr(0, colon)
+	var paren := head.find("(")
+	if paren != -1:
+		head = head.substr(0, paren)
+	head = head.strip_edges().to_lower().trim_suffix("!")
+	return TYPE_TINTS.get(head, Color(0.85, 0.88, 0.95))
 
 
 ## Billboarded text centered on an anchor placed in screen space each frame

@@ -3,7 +3,11 @@ extends SceneTree
 
 func _init() -> void:
 	var svc = load("res://scripts/git_service.gd").new()
-	var log_res: Dictionary = svc._run_git("C:/Users/G/Documents/GKraken", [
+	var repo := "C:/Users/G/Documents/GKraken"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("repo="):
+			repo = a.trim_prefix("repo=")
+	var log_res: Dictionary = svc._run_git(repo, [
 		"log", "--all", "--topo-order", "--max-count=50",
 		"--pretty=format:%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b",
 		"--numstat",

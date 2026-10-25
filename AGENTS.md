@@ -17,6 +17,19 @@ Godot 4.6 project (GDScript). No build step; runs directly.
 - `tools/test_ops.gd` — headless ops/undo harness on a scratch repo
   (`-s res://tools/test_ops.gd`) → prints `OPS_OK` / `OPS_FAIL`
 
+## Live tracking
+
+- `main.gd` polls every 2s: `for-each-ref` + `rev-parse HEAD` signature
+  change → reload history; `.devin/waves/*/status.json` mtime change →
+  re-apply agent overlay (newest wave wins; `.gkraken/telemetry.json`
+  and repo-root `telemetry.json` are generic fallbacks).
+- `GitService.find_status_file` / `parse_status` own the wave schema:
+  `tasks[] { slug, branch, status }` → ref name → `{agent, status}`.
+  Task slots are A1..An; the base branch is A0 (orchestrator).
+- `CommitGraph.set_agent_states` bakes `[A#·status]` chips into ref
+  labels, tints them via `STATE_COLORS` (same palette as the wave
+  dashboard), and spawns pulsing dots on tips with live statuses.
+
 ## Verify
 
 Godot binary:

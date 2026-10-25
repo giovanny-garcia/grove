@@ -24,4 +24,13 @@ func _init() -> void:
 			c.lane, c.row, c.pos.z, c.is_merge, c.is_squash, c.is_stash,
 			c.sha.substr(0, 8), c.subject])
 	print("bounds: %s" % graph.bounds)
+
+	# Wave telemetry overlay — verifies .devin/waves/*/status.json parsing.
+	var status_path: String = svc.find_status_file(repo)
+	print("telemetry: %s" % (status_path if status_path != "" else "(none)"))
+	var states: Dictionary = svc.parse_status(status_path)
+	for branch in states:
+		var st: Dictionary = states[branch]
+		print("  %s %s -> %s (%s)" % [st.get("agent", "?"), st.get("status", "?"), branch, st.get("slug", "")])
+	graph.set_agent_states(states)
 	quit()

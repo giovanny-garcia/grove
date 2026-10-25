@@ -118,6 +118,64 @@ func _emit_diff(sha: String, files: Array) -> void:
 	diff_loaded.emit(sha, files)
 
 
+## Newest .devin/waves/*/status.json wins; falls back to a generic
+## .gkraken/telemetry.json or repo-root telemetry.json.
+func find_status_file(repo: String) -> String:
+	var waves_dir := repo.path_join(".devin/waves")
+	var best := ""
+	var best_t := -1.0
+	var d := DirAccess.open(waves_dir)
+	if d:
+		for sub in d.get_directories():
+			var p: String = waves_dir.path_join(sub).path_join("status.json")
+			if FileAccess.file_exists(p):
+				var t := float(FileAccess.get_modified_time(p))
+				if t > best_t:
+					best_t = t
+					best = p
+	if best == "":
+		for cand in [repo.path_join(".gkraken/telemetry.json"), repo.path_join("telemetry.json")]:
+			if FileAccess.file_exists(cand):
+				return cand
+	return best
+
+
+## Wave schema: { base_branch, tasks[] { slug, branch, status } }.
+## Task slots get agent ids A1..An in list order; A0 = base branch.
+## Also accepts a flat {"branches": { name: status | {agent,status} }}.
+func parse_status(path: String) -> Dictionary:
+	var out := {}
+	if path == "":
+		return out
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return out
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY:
+		return out
+	var base: String = data.get("base_branch", "")
+	if base != "":
+		out[base] = { "agent": "A0", "status": "orchestrator", "slug": "base" }
+	var i := 0
+	for t in data.get("tasks", []):
+		i += 1
+		var branch: String = t.get("branch", "")
+		if branch == "":
+			continue
+		out[branch] = {
+			"agent": t.get("agent", "A%d" % i),
+			"status": String(t.get("status", "pending")),
+			"slug": t.get("slug", ""),
+		}
+	for k in data.get("branches", {}).keys():
+		var v: Variant = data["branches"][k]
+		if typeof(v) == TYPE_DICTIONARY:
+			out[k] = { "agent": v.get("agent", "?"), "status": String(v.get("status", "?")) }
+		else:
+			out[k] = { "agent": "?", "status": String(v) }
+	return out
+
+
 func _run_git(repo_path: String, args: PackedStringArray) -> Dictionary:
 	var output := []
 	var full_args := PackedStringArray(["-C", repo_path])

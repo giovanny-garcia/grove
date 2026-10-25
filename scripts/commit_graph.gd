@@ -37,6 +37,28 @@ const TYPE_TINTS := {
 	"chore": Color("#8d9db6"), "revert": Color("#ef9a9a"), "merge": Color("#ffb74d"),
 }
 
+## Wave/agent status -> color (mirrors the .devin wave dashboard palette).
+const STATE_COLORS := {
+	"running": Color("#5aa2e8"), "executing": Color("#5aa2e8"),
+	"relooped": Color("#5aa2e8"),
+	"reported": Color("#d9b24a"), "awaiting merge": Color("#d9b24a"),
+	"held": Color("#b08d4a"), "pending": Color("#7a8194"),
+	"merged": Color("#3fbf6f"), "done": Color("#3fbf6f"),
+	"died": Color("#e05555"), "escalated": Color("#e05555"),
+	"blocked": Color("#e05555"), "failed": Color("#e05555"),
+	"orchestrator": Color("#c8cdd8"),
+}
+
+## Lower index wins when a tip carries several stateful refs.
+const STATE_PRIORITY := [
+	"died", "escalated", "blocked", "failed",
+	"running", "executing", "relooped",
+	"reported", "held", "pending", "merged", "done", "orchestrator",
+]
+
+## Statuses whose dots pulse — "alive" work in flight.
+const PULSING := ["running", "executing", "relooped"]
+
 var commits: Array = []
 var positions := {}          # sha -> Vector3
 var bounds := AABB()
@@ -57,6 +79,8 @@ var _edges := []             # [child_sha, parent_sha]
 var _pickers := []           # { pos, commit, node }
 var _labels := []            # { label, pos }
 var _selected: MeshInstance3D
+var _agent_states := {}      # ref name -> { agent, status } — survives rebuilds
+var _state_dots := []        # { m, status } — pulsing tip markers
 
 var _sphere: SphereMesh
 var _merge_mesh: BoxMesh
@@ -90,12 +114,18 @@ func clear() -> void:
 	_selected_commit = {}
 	_node_by_sha = {}
 	_markers = {}
+	_state_dots = []
 	_edge_lane_mats = {}
 	_lane_count = 0
 	bounds = AABB()
 
 
 func _process(_delta: float) -> void:
+	# "Alive" agent work pulses so activity is visible at a glance.
+	if not _state_dots.is_empty():
+		var pulse := 1.0 + 0.3 * sin(Time.get_ticks_msec() / 1000.0 * 5.0)
+		for d in _state_dots:
+			d["m"].scale = Vector3.ONE * (pulse if d["status"] in PULSING else 1.0)
 	# Keep labels anchored to their commit in screen space (so text always
 	# sits beside the node at any orbit angle) and fade them with distance —
 	# nearby commits stay readable, far ones dissolve instead of cluttering.
@@ -379,8 +409,54 @@ func _spawn_floor_grid() -> void:
 
 
 func _add_ref_label(c: Dictionary) -> void:
-	_spawn_label(c["pos"], "  ".join(PackedStringArray(c["decorations"])),
-		0.014, Color(1.0, 0.9, 0.6), 0.5)
+	var chips := PackedStringArray()
+	var best := ""
+	var best_pi := STATE_PRIORITY.size() + 1
+	for d in c["decorations"]:
+		var st: Dictionary = _agent_states.get(d, {})
+		if st.is_empty():
+			chips.append(d)
+			continue
+		chips.append("%s·%s %s" % [st.get("agent", "?"), st.get("status", "?"), d])
+		var pi: int = STATE_PRIORITY.find(st.get("status", ""))
+		if pi == -1:
+			pi = STATE_PRIORITY.size()
+		if pi < best_pi:
+			best_pi = pi
+			best = st["status"]
+	_spawn_label(c["pos"], "  ".join(chips), 0.014,
+		STATE_COLORS.get(best, Color(1.0, 0.9, 0.6)), 0.5)
+	if best != "":
+		_spawn_state_dot(c["pos"], best)
+
+
+## Wave telemetry overlay: ref name -> { agent, status }. Baked into ref
+## labels and tip dots on build; a changed payload triggers a rebuild.
+func set_agent_states(states: Dictionary) -> void:
+	if states == _agent_states:
+		return
+	_agent_states = states
+	_rebuild()
+
+
+func _spawn_state_dot(pos: Vector3, status: String) -> void:
+	var m := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.13
+	mesh.height = 0.26
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	m.mesh = mesh
+	m.position = pos + Vector3(0, 0.75, 0)
+	var col: Color = STATE_COLORS.get(status, Color(1.0, 0.9, 0.6))
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 1.8
+	m.material_override = mat
+	add_child(m)
+	_state_dots.append({ "m": m, "status": status })
 
 
 func _add_subject_label(c: Dictionary) -> void:

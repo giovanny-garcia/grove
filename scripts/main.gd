@@ -19,6 +19,7 @@ var diff_list: VBoxContainer
 var commit_edit: LineEdit
 var undo_button: Button
 var redo_button: Button
+var wave_label: Label
 
 var _prompt_dlg: ConfirmationDialog
 var _prompt_edit: LineEdit
@@ -38,7 +39,11 @@ var _suppress_picker := false
 var _ref_tips := {}          # ref name -> sha
 var _ref_names := []
 var _play_after_op := false  # launch playtest worktree when current op succeeds
-var _pref := { "flat": false, "plates": false, "cb": false, "motion": true }
+var _live_timer: Timer
+var _last_ref_sig := ""    # plumbing signature of refs+HEAD; change = reload
+var _tele := {}            # branch -> { agent, status, slug }
+var _tele_sig := ""
+var _pref := { "flat": false, "plates": false, "cb": false, "motion": true, "live": true }
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
 
@@ -71,6 +76,13 @@ func _ready() -> void:
 	path_edit.text = _last_repo if _last_repo != "" else ProjectSettings.globalize_path("res://")
 	_refresh_picker()
 	_load_repo()
+
+	# Live plumbing tracker: poll ref/HEAD signature + wave telemetry.
+	_live_timer = Timer.new()
+	_live_timer.wait_time = 2.0
+	_live_timer.timeout.connect(_live_tick)
+	add_child(_live_timer)
+	_live_timer.start()
 
 
 func _build_environment() -> void:
@@ -221,6 +233,17 @@ func _build_ui() -> void:
 		_pref["motion"] = on
 		rig.motion_enabled = on
 		_save_settings()))
+	row2.add_child(_check("Live", _pref["live"], func(on: bool) -> void:
+		_pref["live"] = on
+		if on:
+			_live_tick()
+		_save_settings()))
+
+	wave_label = Label.new()
+	wave_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	wave_label.clip_text = true
+	row2.add_child(wave_label)
 
 	var smaller := Button.new()
 	smaller.text = "A−"
@@ -399,6 +422,7 @@ func _load_settings() -> void:
 	_pref["plates"] = cfg.get_value("ui", "plates", false)
 	_pref["cb"] = cfg.get_value("ui", "cb", false)
 	_pref["motion"] = cfg.get_value("ui", "motion", true)
+	_pref["live"] = cfg.get_value("ui", "live", true)
 	_ui_scale = cfg.get_value("ui", "scale", 1.0)
 
 
@@ -410,6 +434,7 @@ func _save_settings() -> void:
 	cfg.set_value("ui", "plates", _pref["plates"])
 	cfg.set_value("ui", "cb", _pref["cb"])
 	cfg.set_value("ui", "motion", _pref["motion"])
+	cfg.set_value("ui", "live", _pref["live"])
 	cfg.set_value("ui", "scale", _ui_scale)
 	cfg.save(CFG_PATH)
 
@@ -482,6 +507,10 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 		_smoke_quit("SMOKE_FAIL " + error)
 		return
 	_annotations = annotations
+	var repo := path_edit.text.strip_edges()
+	_last_ref_sig = _ref_signature(repo)
+	_tele_sig = ""
+	_refresh_telemetry(repo)
 	graph.build(loaded)
 	for sha in _annotations:
 		graph.set_annotation(sha, true)
@@ -490,6 +519,60 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 	_populate_refs(loaded)
 	_remember_repo(path_edit.text.strip_edges())
 	_smoke_quit("SMOKE_OK %d" % loaded.size())
+
+
+# ---------- live tracking (plumbing poll + wave telemetry) ----------
+
+## Cheap ref/HEAD signature — for-each-ref covers every branch, tag,
+## stash and worktree ref; rev-parse catches detached HEAD moves.
+func _ref_signature(repo: String) -> String:
+	var r := GitService._run_git(repo,
+		PackedStringArray(["for-each-ref", "--format=%(objectname) %(refname)"]))
+	var h := GitService._run_git(repo,
+		PackedStringArray(["rev-parse", "--verify", "HEAD"]))
+	return (r["stdout"] + h["stdout"]).md5_text()
+
+
+func _live_tick() -> void:
+	if not _pref["live"]:
+		return
+	var repo := path_edit.text.strip_edges()
+	if repo == "" or GitOps.is_busy():
+		return
+	var sig := _ref_signature(repo)
+	if sig != "" and sig != _last_ref_sig:
+		_last_ref_sig = sig
+		if not GitService.is_busy():
+			GitService.load_history(repo)
+	_refresh_telemetry(repo)
+
+
+func _refresh_telemetry(repo: String) -> void:
+	var path := GitService.find_status_file(repo)
+	var mtime := 0
+	if path != "":
+		mtime = int(FileAccess.get_modified_time(path))
+	var sig := "%s@%d" % [path, mtime]
+	if sig == _tele_sig:
+		return
+	_tele_sig = sig
+	_tele = GitService.parse_status(path)
+	graph.set_agent_states(_tele)
+	_update_wave_label()
+
+
+func _update_wave_label() -> void:
+	if _tele.is_empty():
+		wave_label.text = ""
+		return
+	var names := _tele.keys()
+	names.sort_custom(func(a: String, b: String) -> bool:
+		return _tele[a].get("agent", "") < _tele[b].get("agent", ""))
+	var parts := PackedStringArray()
+	for branch in names:
+		var st: Dictionary = _tele[branch]
+		parts.append("%s:%s" % [st.get("agent", "?"), st.get("status", "?")])
+	wave_label.text = "● " + "  ".join(parts) + " "
 
 
 func _on_clicked(screen_pos: Vector2) -> void:
@@ -521,6 +604,11 @@ func _show_commit(c: Dictionary) -> void:
 	body += "%s <%s>\n" % [c["author"], c["email"]]
 	if not c["decorations"].is_empty():
 		body += "refs: [color=#ffd54f]%s[/color]\n" % ", ".join(PackedStringArray(c["decorations"]))
+		for d in c["decorations"]:
+			var st: Dictionary = _tele.get(d, {})
+			if not st.is_empty():
+				body += "agent [b]%s[/b] — %s (task: %s)\n" % [
+					st.get("agent", "?"), st.get("status", "?"), st.get("slug", "")]
 	body += "+%d / -%d across %d files\n" % [c["insertions"], c["deletions"], c["files_changed"]]
 	if c["parents"].size() > 0:
 		var ps := []

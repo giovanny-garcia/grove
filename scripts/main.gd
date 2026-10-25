@@ -37,6 +37,7 @@ var _last_repo := ""
 var _suppress_picker := false
 var _ref_tips := {}          # ref name -> sha
 var _ref_names := []
+var _play_after_op := false  # launch playtest worktree when current op succeeds
 var _pref := { "flat": false, "plates": false, "cb": false, "motion": true }
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
@@ -275,12 +276,22 @@ func _build_ui() -> void:
 	vb.add_child(actions)
 	for spec in [
 		["Branch", _act_branch], ["Pick", _act_pick],
-		["Rebase", _act_rebase], ["Reset", _act_reset], ["Revert", _act_revert],
+		["Pick+Play", _act_pick_play], ["▶ Play", _act_playtest],
 	]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.pressed.connect(spec[1])
 		actions.add_child(b)
+
+	var actions2 := HBoxContainer.new()
+	vb.add_child(actions2)
+	for spec in [
+		["Rebase", _act_rebase], ["Reset", _act_reset], ["Revert", _act_revert],
+	]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.pressed.connect(spec[1])
+		actions2.add_child(b)
 
 	vb.add_child(HSeparator.new())
 	var changes_lbl := Label.new()
@@ -648,6 +659,57 @@ func _act_pick() -> void:
 		GitOps.cherry_pick(_selected_sha)
 
 
+func _act_pick_play() -> void:
+	if _selected_sha == "" or GitOps.is_busy():
+		return
+	_play_after_op = true
+	GitOps.cherry_pick(_selected_sha)
+
+
+## Check the selected commit (or HEAD) out into a scratch worktree under
+## <repo>/.gkraken/wt-* and launch the project from it. Never touches the
+## real working tree — a safe way to playtest any commit.
+func _act_playtest() -> void:
+	if _selected_sha != "":
+		_playtest(_selected_sha)
+
+
+func _playtest(sha: String) -> void:
+	var repo := GitOps.repo_path
+	if repo == "":
+		return
+	var wt_name: String = sha.substr(0, 8) if sha != "HEAD" else "head"
+	var wt_dir := "%s/.gkraken/wt-%s" % [repo, wt_name]
+	_prune_playtest_worktrees(repo)
+	var add := GitService._run_git(repo, ["worktree", "add", "--detach", wt_dir, sha])
+	if add.code != 0:
+		status_label.text = " playtest worktree failed: %s" % add.stdout.strip_edges().left(140)
+		return
+	status_label.text = " %s" % _launch_project(wt_dir)
+
+
+func _prune_playtest_worktrees(repo: String) -> void:
+	var res := GitService._run_git(repo, ["worktree", "list", "--porcelain"])
+	if res.code != 0:
+		return
+	for line in res.stdout.split("\n"):
+		if line.begins_with("worktree ") and line.contains("/.gkraken/wt-"):
+			GitService._run_git(repo, ["worktree", "remove", "--force", line.substr(9)])
+
+
+func _launch_project(wt_dir: String) -> String:
+	if FileAccess.file_exists(wt_dir + "/project.godot"):
+		var exe := OS.get_executable_path()
+		if OS.create_process(exe, ["--path", wt_dir]) != -1:
+			return "launched %s (Godot)" % wt_dir.get_file()
+		return "launch failed: %s" % exe
+	if FileAccess.file_exists(wt_dir + "/package.json"):
+		OS.create_process("cmd.exe",
+			["/c", "start", "cmd", "/k", "cd /d \"%s\" && npm run dev" % wt_dir])
+		return "npm run dev @ %s" % wt_dir.get_file()
+	return "worktree ready at %s (no project.godot/package.json found)" % wt_dir
+
+
 func _act_rebase() -> void:
 	if _selected_sha != "":
 		_confirm("Rebase current branch onto %s?" % _selected_sha.substr(0, 8),
@@ -697,6 +759,12 @@ func _on_op_finished(label: String, ok: bool, message: String) -> void:
 		status_label.text = " %s ✓" % label
 	else:
 		status_label.text = " %s failed: %s" % [label, message.left(140)]
+	if _play_after_op:
+		_play_after_op = false
+		if ok:
+			_load_repo()
+			_playtest("HEAD")
+			return
 	_load_repo()
 
 

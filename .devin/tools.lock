@@ -1,0 +1,13 @@
+{
+  "ref": "compat/deck",
+  "sha": "c52f35cbcbc060af283974dba45a781f8036552c",
+  "synced_at": "2026-10-27T23:48:44",
+  "files": [
+    "a0_bridge.py",
+    "acp_client.py",
+    "acp_run.py",
+    "agent_loop.py",
+    "fleet_desktop.py",
+    "pgtk_sync.py"
+  ]
+}

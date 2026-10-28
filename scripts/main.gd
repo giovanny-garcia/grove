@@ -56,6 +56,7 @@ var _viewport := "--viewport" in OS.get_cmdline_user_args() \
 	or OS.get_environment("GK_VIEWPORT") == "1"
 var _ui_layer: CanvasLayer
 var _head_sha := ""
+var _did_focus_head := false
 
 
 func _ready() -> void:
@@ -537,7 +538,19 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 	graph.build(loaded)
 	for sha in _annotations:
 		graph.set_annotation(sha, true)
-	rig.frame_bounds(graph.bounds)
+	var framed := false
+	# Viewport mode opens as if HEAD had been clicked: selection ring +
+	# the focus tween via the commit_selected signal. First load only —
+	# live reloads must not yank the camera while the user is orbiting.
+	if _viewport and not _did_focus_head and _head_sha != "":
+		for c in loaded:
+			if c["sha"] == _head_sha:
+				graph.select_commit(c)
+				_did_focus_head = true
+				framed = true
+				break
+	if not framed:
+		rig.frame_bounds(graph.bounds)
 	status_label.text = " %d commits" % loaded.size()
 	_populate_refs(loaded)
 	_remember_repo(path_edit.text.strip_edges())

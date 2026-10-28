@@ -56,8 +56,9 @@ const STATE_PRIORITY := [
 	"reported", "held", "pending", "merged", "done", "orchestrator",
 ]
 
-## Statuses whose dots pulse — "alive" work in flight.
-const PULSING := ["running", "executing", "relooped"]
+## Statuses whose dots pulse — "alive" work in flight. "head" is the
+## you-are-here ring around the checked-out commit.
+const PULSING := ["running", "executing", "relooped", "head"]
 
 var commits: Array = []
 var positions := {}          # sha -> Vector3
@@ -81,6 +82,8 @@ var _labels := []            # { label, pos }
 var _selected: MeshInstance3D
 var _agent_states := {}      # ref name -> { agent, status } — survives rebuilds
 var _state_dots := []        # { m, status } — pulsing tip markers
+var subjects_enabled := true # viewport mode turns per-commit subject text off
+var _head_sha := ""          # current checkout — gets the "you are here" ring
 
 var _sphere: SphereMesh
 var _merge_mesh: BoxMesh
@@ -326,9 +329,11 @@ func _spawn() -> void:
 		_node_by_sha[c["sha"]] = node
 		if _annotated.has(c["sha"]):
 			_spawn_marker(c["sha"])
+		if c["sha"] == _head_sha:
+			_spawn_head_marker(c["pos"])
 		if not c["decorations"].is_empty():
 			_add_ref_label(c)
-		if labelled < LABEL_LIMIT:
+		if subjects_enabled and labelled < LABEL_LIMIT:
 			_add_subject_label(c)
 			labelled += 1
 
@@ -437,6 +442,39 @@ func set_agent_states(states: Dictionary) -> void:
 		return
 	_agent_states = states
 	_rebuild()
+
+
+## HEAD beacon — "what node we're currently on". A flat pink ring
+## hugging the checked-out commit; rides _state_dots so it pulses
+## through the same tick as live agent work.
+func set_head(sha: String) -> void:
+	if sha == _head_sha:
+		return
+	_head_sha = sha
+	if not commits.is_empty():
+		_rebuild()
+
+
+func _spawn_head_marker(pos: Vector3) -> void:
+	var m := MeshInstance3D.new()
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = 0.30
+	mesh.outer_radius = 0.40
+	mesh.rings = 24
+	mesh.ring_segments = 8
+	m.mesh = mesh
+	m.rotation_degrees.x = 90.0
+	m.position = pos
+	var col := Color("#ff79c6")
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 2.2
+	m.material_override = mat
+	add_child(m)
+	_state_dots.append({ "m": m, "status": "head" })
 
 
 func _spawn_state_dot(pos: Vector3, status: String) -> void:

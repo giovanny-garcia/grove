@@ -47,6 +47,16 @@ var _pref := { "flat": false, "plates": false, "cb": false, "motion": true, "liv
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
 
+## Viewport mode — the deck launches GKraken as a pure graph window:
+## no UI chrome, no per-commit subject text, just the topology, orbit
+## controls, live state dots and the HEAD ring. --viewport arg or
+## GK_VIEWPORT=1 env. Repo selection: --repo <path> arg or GK_REPO env
+## (falls back to settings' last repo).
+var _viewport := "--viewport" in OS.get_cmdline_user_args() \
+	or OS.get_environment("GK_VIEWPORT") == "1"
+var _ui_layer: CanvasLayer
+var _head_sha := ""
+
 
 func _ready() -> void:
 	_mono_font = SystemFont.new()
@@ -64,6 +74,9 @@ func _ready() -> void:
 	graph.commit_selected.connect(_on_commit_selected)
 
 	_build_ui()
+	if _viewport:
+		_ui_layer.visible = false
+		graph.subjects_enabled = false
 	_apply_prefs()
 
 	GitService.history_loaded.connect(_on_history_loaded)
@@ -73,7 +86,15 @@ func _ready() -> void:
 	GitOps.op_finished.connect(_on_op_finished)
 	GitOps.stacks_changed.connect(_refresh_undo_ui)
 
-	path_edit.text = _last_repo if _last_repo != "" else ProjectSettings.globalize_path("res://")
+	var repo_arg := OS.get_environment("GK_REPO")
+	var uargs := OS.get_cmdline_user_args()
+	for i in uargs.size():
+		if uargs[i].begins_with("--repo="):
+			repo_arg = uargs[i].get_slice("=", 1)
+		elif uargs[i] == "--repo" and i + 1 < uargs.size():
+			repo_arg = uargs[i + 1]
+	path_edit.text = repo_arg if repo_arg != "" \
+		else (_last_repo if _last_repo != "" else ProjectSettings.globalize_path("res://"))
 	_refresh_picker()
 	_load_repo()
 
@@ -120,7 +141,8 @@ func _check(text: String, on: bool, cb: Callable) -> CheckBox:
 
 
 func _build_ui() -> void:
-	var layer := CanvasLayer.new()
+	_ui_layer = CanvasLayer.new()
+	var layer := _ui_layer
 	add_child(layer)
 
 	var top_panel := PanelContainer.new()
@@ -511,6 +533,7 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 	_last_ref_sig = _ref_signature(repo)
 	_tele_sig = ""
 	_refresh_telemetry(repo)
+	graph.set_head(_head_sha)
 	graph.build(loaded)
 	for sha in _annotations:
 		graph.set_annotation(sha, true)
@@ -530,6 +553,7 @@ func _ref_signature(repo: String) -> String:
 		PackedStringArray(["for-each-ref", "--format=%(objectname) %(refname)"]))
 	var h := GitService._run_git(repo,
 		PackedStringArray(["rev-parse", "--verify", "HEAD"]))
+	_head_sha = h["stdout"].strip_edges()
 	return (r["stdout"] + h["stdout"]).md5_text()
 
 
@@ -586,6 +610,8 @@ func _on_clicked(screen_pos: Vector2) -> void:
 
 func _on_commit_selected(c: Dictionary) -> void:
 	rig.focus_on(c["pos"])
+	if _viewport:
+		return # orbit-focus only — no details panel or diff fetch
 	_show_commit(c)
 	_load_diff(c)
 

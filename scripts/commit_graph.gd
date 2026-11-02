@@ -418,7 +418,7 @@ func _add_ref_label(c: Dictionary) -> void:
 	var best := ""
 	var best_pi := STATE_PRIORITY.size() + 1
 	for d in c["decorations"]:
-		var st: Dictionary = _agent_states.get(d, {})
+		var st: Dictionary = _agent_states.get(String(d).replace("HEAD -> ", ""), {})
 		if st.is_empty():
 			chips.append(d)
 			continue

@@ -20,6 +20,8 @@ var commit_edit: LineEdit
 var undo_button: Button
 var redo_button: Button
 var wave_label: Label
+var ascii_panel: PanelContainer
+var ascii_view: RichTextLabel
 
 var _prompt_dlg: ConfirmationDialog
 var _prompt_edit: LineEdit
@@ -46,6 +48,14 @@ var _tele_sig := ""
 var _pref := { "flat": false, "plates": false, "cb": false, "motion": true, "live": true }
 
 var _smoke := "--smoke-test" in OS.get_cmdline_user_args() or "--smoke-test" in OS.get_cmdline_args()
+var _ascii := "--ascii" in OS.get_cmdline_user_args()
+var _ascii_file := ""
+
+static func _arg_value(prefix: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(prefix):
+			return a.trim_prefix(prefix)
+	return ""
 
 ## Viewport mode — the deck launches GKraken as a pure graph window:
 ## no UI chrome, no per-commit subject text, just the topology, orbit
@@ -96,6 +106,7 @@ func _ready() -> void:
 			repo_arg = uargs[i + 1]
 	path_edit.text = repo_arg if repo_arg != "" \
 		else (_last_repo if _last_repo != "" else ProjectSettings.globalize_path("res://"))
+	_ascii_file = _arg_value("--ascii-file=")
 	_refresh_picker()
 	_load_repo()
 
@@ -262,6 +273,9 @@ func _build_ui() -> void:
 			_live_tick()
 		_save_settings()))
 
+	row2.add_child(_check("ASCII", false, func(_on: bool) -> void:
+		_toggle_ascii_panel()))
+
 	wave_label = Label.new()
 	wave_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -369,6 +383,8 @@ func _build_ui() -> void:
 	legend.offset_bottom = -8
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	legend.text = "Y time · each lane = one branch rail · node size = churn — diamonds merges, flattened squash, ghost stash, pin = note"
+
+	_build_ascii_panel(layer)
 	legend.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	layer.add_child(legend)
 
@@ -536,6 +552,9 @@ func _on_history_loaded(loaded: Array, error: String, annotations: Dictionary) -
 	_refresh_telemetry(repo)
 	graph.set_head(_head_sha)
 	graph.build(loaded)
+	if _ascii:
+		_emit_ascii(loaded, repo)
+		return
 	for sha in _annotations:
 		graph.set_annotation(sha, true)
 	var framed := false
@@ -612,6 +631,74 @@ func _update_wave_label() -> void:
 	wave_label.text = "● " + "  ".join(parts) + " "
 
 
+# ---------- ASCII view / export ----------
+
+## Headless attachment path: `--ascii` prints to stdout and quits;
+## `--ascii-file=<path>` also writes the text to a file.
+func _emit_ascii(loaded: Array, repo: String) -> void:
+	var txt := AsciiGraph.render(loaded, _tele, repo)
+	if _ascii_file != "":
+		var f := FileAccess.open(_ascii_file, FileAccess.WRITE)
+		if f:
+			f.store_string(txt)
+			f.close()
+	print(txt)
+	get_tree().quit()
+
+
+func _toggle_ascii_panel() -> void:
+	if ascii_panel.visible:
+		ascii_panel.visible = false
+		return
+	ascii_view.text = AsciiGraph.render(graph.commits, _tele, path_edit.text.strip_edges())
+	ascii_panel.visible = true
+
+
+func _build_ascii_panel(layer: CanvasLayer) -> void:
+	ascii_panel = PanelContainer.new()
+	ascii_panel.set_anchor(SIDE_TOP, 0.42)
+	ascii_panel.set_anchor(SIDE_BOTTOM, 1.0)
+	ascii_panel.offset_left = 10
+	ascii_panel.offset_top = 0
+	ascii_panel.offset_right = 620
+	ascii_panel.offset_bottom = -10
+	ascii_panel.visible = false
+	layer.add_child(ascii_panel)
+
+	var vb := VBoxContainer.new()
+	ascii_panel.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	vb.add_child(hdr)
+	var title := Label.new()
+	title.text = "ASCII view"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+	var copy := Button.new()
+	copy.text = "Copy"
+	copy.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(ascii_view.text)
+		status_label.text = " ASCII graph copied")
+	hdr.add_child(copy)
+	var close := Button.new()
+	close.text = "✕"
+	close.pressed.connect(func() -> void: ascii_panel.visible = false)
+	hdr.add_child(close)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(scroll)
+	ascii_view = RichTextLabel.new()
+	ascii_view.bbcode_enabled = false
+	ascii_view.fit_content = true
+	ascii_view.scroll_active = false
+	ascii_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ascii_view.selection_enabled = true
+	ascii_view.add_theme_font_override("normal_font", _mono_font)
+	ascii_view.add_theme_font_size_override("normal_font_size", 12)
+	scroll.add_child(ascii_view)
+
+
 func _on_clicked(screen_pos: Vector2) -> void:
 	var hit := graph.pick(screen_pos, rig.camera)
 	if hit.is_empty():
@@ -644,7 +731,7 @@ func _show_commit(c: Dictionary) -> void:
 	if not c["decorations"].is_empty():
 		body += "refs: [color=#ffd54f]%s[/color]\n" % ", ".join(PackedStringArray(c["decorations"]))
 		for d in c["decorations"]:
-			var st: Dictionary = _tele.get(d, {})
+			var st: Dictionary = _tele.get(String(d).replace("HEAD -> ", ""), {})
 			if not st.is_empty():
 				body += "agent [b]%s[/b] — %s (task: %s)\n" % [
 					st.get("agent", "?"), st.get("status", "?"), st.get("slug", "")]

@@ -17,6 +17,16 @@ Godot 4.6 project (GDScript). No build step; runs directly.
 - `tools/test_ops.gd` — headless ops/undo harness on a scratch repo
   (`-s res://tools/test_ops.gd`) → prints `OPS_OK` / `OPS_FAIL`
 
+## ASCII view
+
+- `scripts/ascii_graph.gd` — `AsciiGraph.render(commits, states, title)`
+  is a pure RefCounted: same topology as text (● ◆ ▽ ◌ nodes, │ ╱ ╲ ─
+  edges, `[A#·status ref]` chips on tips). Used by the in-app ASCII
+  panel (row-2 toggle, Copy button) and headless export.
+- Headless: `-- --repo=<path> --ascii [--ascii-file=out.txt]` prints
+  the graph to stdout (and optionally a file) then quits — the
+  attachment/embedding path for reports and docs.
+
 ## Live tracking
 
 - `main.gd` polls every 2s: `for-each-ref` + `rev-parse HEAD` signature

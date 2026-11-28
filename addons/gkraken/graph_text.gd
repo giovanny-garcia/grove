@@ -24,13 +24,21 @@ static func render(commits: Array, wt_shas: Dictionary, wt_branches: Dictionary,
 		max_lane = maxi(max_lane, int(c["lane"]))
 	var cols := max_lane * LANE_W + 1
 
+	var n: int = commits.size()
 	var grid: Array = []
-	grid.resize(commits.size())
-	for r in commits.size():
+	grid.resize(n)
+	var conns: Array = []     # connector rows, conn[i] sits below commit row i
+	conns.resize(maxi(n - 1, 0))
+	for r in n:
 		var row: Array = []
 		row.resize(cols)
 		row.fill(" ")
 		grid[r] = row
+		if r < n - 1:
+			var conn: Array = []
+			conn.resize(cols)
+			conn.fill(" ")
+			conns[r] = conn
 
 	var at := {}
 	for c in commits:
@@ -43,10 +51,10 @@ static func render(commits: Array, wt_shas: Dictionary, wt_branches: Dictionary,
 				continue
 			var a: Array = at[c["sha"]]
 			var b: Array = at[p]
-			_draw_edge(grid, a[0], a[1] * LANE_W, b[0], b[1] * LANE_W)
+			_draw_edge(grid, conns, a[0], a[1] * LANE_W, b[0], b[1] * LANE_W)
 
 	var lines := PackedStringArray()
-	for r in commits.size():
+	for r in n:
 		var c: Dictionary = commits[r]
 		var is_wt: bool = wt_shas.has(c["sha"])
 		var is_head: bool = c["sha"] == head_sha
@@ -77,25 +85,40 @@ static func render(commits: Array, wt_shas: Dictionary, wt_branches: Dictionary,
 		if not chips.is_empty():
 			text += "  [color=%s][%s][/color]" % [COL_DIM, ", ".join(chips)]
 		lines.append(text)
-	return "\n".join(lines)
+		if r < n - 1:
+			var conn_line: String = "".join(conns[r]).rstrip(" ")
+			lines.append("[color=%s]%s[/color]" % [COL_EDGE, conn_line])
+	return "
+".join(lines)
 
 
-static func _draw_edge(grid: Array, r1: int, c1: int, r2: int, c2: int) -> void:
+static func _draw_edge(grid: Array, conns: Array, r1: int, c1: int, r2: int, c2: int) -> void:
 	if r2 <= r1:
 		return
 	if c1 == c2:
+		# Vertical rail: every connector gap the edge spans, plus pass-through
+		# pipes on intermediate commit rows so rails never visually break.
+		for i in range(r1, r2):
+			_put_conn(conns, i, c1, "│")
 		for r in range(r1 + 1, r2):
 			_put(grid, r, c1, "│")
 		return
-	if r2 == r1 + 1:
-		for x in range(mini(c1, c2) + 1, maxi(c1, c2)):
-			_put(grid, r1, x, "─")
-		_put(grid, r1, c2, "╲" if c2 > c1 else "╱")
-		return
+	# Cross-lane: diagonal in the first gap, placed in the spare column
+	# between the lanes (git-style) so it never collides with rails,
+	# then vertical in the parent's lane.
+	var c_mid := int(round((float(c1) + float(c2)) / 2.0))
+	_put_conn(conns, r1, c_mid, "╲" if c2 > c1 else "╱")
+	for i in range(r1 + 1, r2):
+		_put_conn(conns, i, c2, "│")
 	for r in range(r1 + 1, r2):
-		var t := float(r - r1) / float(r2 - r1)
-		var x := int(round(lerp(float(c1), float(c2), t)))
-		_put(grid, r, x, "╲" if c2 > c1 else "╱")
+		_put(grid, r, c2, "│")
+
+
+static func _put_conn(conns: Array, i: int, c: int, ch: String) -> void:
+	if i < 0 or i >= conns.size() or c < 0 or c >= conns[i].size():
+		return
+	if conns[i][c] == " ":
+		conns[i][c] = ch
 
 
 static func _put(grid: Array, r: int, c: int, ch: String) -> void:

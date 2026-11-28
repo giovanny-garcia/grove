@@ -32,3 +32,7 @@ version_hint=4.6.2
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.012, 0.015, 0.028, 1)
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/gkraken/plugin.cfg")

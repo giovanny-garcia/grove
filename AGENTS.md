@@ -59,3 +59,18 @@ Godot binary:
   is_squash, is_stash }` — layout adds `row`, `lane`, `pos`, `zfrac`.
 - Graph encoding: Y = time (newest top); each branch lane is a straight
   column fanned into X/Z (`_lane_pos`); churn scales node size only.
+
+## Editor plugin (editor-dock branch)
+
+- `addons/gkraken/` — self-contained @tool editor plugin: the product
+  pivot. Copy the folder into any Godot project and enable it.
+- `git_kit.gd` statics: log parse + lane layout, worktree list/dirty/
+  ahead-behind, merge-tree probe, dir size scan. All sync plumbing.
+- `graph_text.gd`: bbcode commit tree (yellow = worktree tips).
+- `dock.gd`: DOCK_SLOT_RIGHT_BL dock, 4s live poll, worktree stack with
+  YOU-ARE-HERE detection and confirm-gated merge/remove.
+- Verify: `tools/test_kit.gd` harness (`-s res://tools/test_kit.gd`)
+  prints KIT_OK; editor scan `--headless --editor --quit` must show no
+  gkraken script errors.
+- GDScript notes: `\x1e` is invalid — use `\u001e`; Variant comparisons
+  need explicit `: bool` annotation.

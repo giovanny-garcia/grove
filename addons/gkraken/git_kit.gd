@@ -176,6 +176,21 @@ static func remove_worktree(repo: String, path: String, force: bool = false) -> 
 	return run(repo, args)
 
 
+## Mutating. Creates a worktree at <path> checked out at <sha>, optionally
+## creating a new branch for it. Path convention: <repo>/.gkraken/wt-*.
+static func add_worktree(repo: String, path: String, sha: String, branch: String = "") -> Dictionary:
+	var args := PackedStringArray(["worktree", "add"])
+	if branch != "":
+		args.append_array(["-b", branch])
+	args.append_array([path, sha])
+	return run(repo, args)
+
+
+## Mutating. Checkout in an existing tree — switches what that tree IS.
+static func checkout(path: String, target: String) -> Dictionary:
+	return run(path, ["checkout", target])
+
+
 ## Mutating. Deletes stale worktree registrations whose dirs are gone.
 static func prune(repo: String) -> Dictionary:
 	return run(repo, ["worktree", "prune"])

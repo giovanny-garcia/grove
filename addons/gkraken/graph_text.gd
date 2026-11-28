@@ -76,8 +76,8 @@ static func render(commits: Array, wt_shas: Dictionary, wt_branches: Dictionary,
 			col = COL_WT
 		elif is_head:
 			col = COL_HEAD
-		var text := "[color=%s]%s[/color]  [color=%s]%s[/color]" % [
-			COL_EDGE, edge_part, col, subject]
+		var text := "[url=%s][color=%s]%s[/color]  [color=%s]%s[/color][/url]" % [
+			c["sha"], COL_EDGE, edge_part, col, subject]
 		if is_head:
 			text += " [color=%s]← HEAD[/color]" % COL_HEAD
 		if is_wt:

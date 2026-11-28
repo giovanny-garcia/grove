@@ -23,6 +23,12 @@ var _confirm_cb: Callable
 
 var _worktrees: Array = []
 var _size_scanned := false
+var _ctx_sha := ""
+var _ctx_menu: PopupMenu
+var _input_dlg: AcceptDialog
+var _input_edit: LineEdit
+var _input_cb: Callable
+var _version_lbl: Label
 
 
 func _ready() -> void:
@@ -69,6 +75,7 @@ func _ready() -> void:
 	_tree.add_theme_font_override("normal_font", _mono)
 	_tree.add_theme_font_size_override("normal_font_size", 12)
 	scroll.add_child(_tree)
+	_tree.meta_clicked.connect(_on_tree_meta)
 
 	var sep := HSeparator.new()
 	add_child(sep)
@@ -82,6 +89,33 @@ func _ready() -> void:
 	_status_lbl = Label.new()
 	_status_lbl.add_theme_font_size_override("font_size", 11)
 	add_child(_status_lbl)
+
+	_version_lbl = Label.new()
+	_version_lbl.add_theme_font_size_override("font_size", 8)
+	_version_lbl.add_theme_color_override("font_color", Color(0.45, 0.48, 0.55, 0.8))
+	add_child(_version_lbl)
+
+	_ctx_menu = PopupMenu.new()
+	_ctx_menu.add_item("New worktree here", 0)
+	_ctx_menu.add_item("Checkout here (this tree)", 1)
+	_ctx_menu.add_item("Copy sha", 2)
+	_ctx_menu.id_pressed.connect(_on_ctx_menu)
+	add_child(_ctx_menu)
+
+	_input_dlg = AcceptDialog.new()
+	_input_dlg.title = "Branch name"
+	_input_edit = LineEdit.new()
+	_input_edit.placeholder_text = "empty = detached HEAD"
+	_input_dlg.add_child(_input_edit)
+	_input_edit.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_input_edit.offset_left = 8
+	_input_edit.offset_top = 8
+	_input_edit.offset_right = -8
+	_input_edit.offset_bottom = -8
+	_input_dlg.confirmed.connect(func() -> void:
+		if _input_cb.is_valid():
+			_input_cb.call(_input_edit.text.strip_edges()))
+	add_child(_input_dlg)
 
 	_confirm = ConfirmationDialog.new()
 	_confirm.confirmed.connect(func() -> void:
@@ -119,6 +153,8 @@ func refresh_now() -> void:
 
 	_worktrees = GitKit.worktrees(_repo)
 	_cost_label()
+	if _version_lbl:
+		_version_lbl.text = "%s  ·  %s" % [desc, wt_cost_hint()]
 
 	var commits := GitKit.log_commits(_repo)
 	var wt_shas := {}
@@ -218,6 +254,12 @@ func _rebuild_worktree_list(head_branch: String) -> void:
 
 		var btns := HBoxContainer.new()
 		box.add_child(btns)
+		var open_btn := Button.new()
+		open_btn.text = "open editor"
+		open_btn.tooltip_text = "Launch this worktree in a new editor instance"
+		var wpath: String = wt["path"]
+		open_btn.pressed.connect(func() -> void: _do_open_editor(wpath))
+		btns.add_child(open_btn)
 		if wt["branch"] != "" and not is_base and base_branch != "":
 			var merge := Button.new()
 			merge.text = "merge into " + base_branch
@@ -261,6 +303,67 @@ func _confirm_act(text: String, cb: Callable) -> void:
 	_confirm.dialog_text = text
 	_confirm_cb = cb
 	_confirm.popup_centered()
+
+
+func wt_cost_hint() -> String:
+	var extra := _worktrees.size() - 1
+	return ("%d extra worktree%s" % [extra, "s" if extra > 1 else ""]) if extra > 0 else "no extra worktrees"
+
+
+func _on_tree_meta(meta: Variant) -> void:
+	_ctx_sha = String(meta)
+	if _ctx_sha.length() < 7:
+		return
+	_ctx_menu.position = Vector2i(get_global_mouse_position())
+	_ctx_menu.popup()
+
+
+func _on_ctx_menu(id: int) -> void:
+	match id:
+		0:  # new worktree
+			_input_edit.text = ""
+			_input_cb = func(branch: String) -> void: _do_create_worktree(branch)
+			_input_dlg.popup_centered(Vector2i(320, 70))
+			_input_edit.grab_focus()
+		1:  # checkout in this tree
+			_confirm_act(
+				"Checkout %s in THIS tree?
+Uncommitted changes here may block or be lost." % _ctx_sha.left(8),
+				func() -> void: _do_checkout(_ctx_sha))
+		2:  # copy sha
+			DisplayServer.clipboard_set(_ctx_sha)
+			_status("sha copied")
+
+
+func _do_create_worktree(branch: String) -> void:
+	var wt_dir := "%s/.gkraken/wt-%s" % [_repo, _ctx_sha.left(8)]
+	var res := GitKit.add_worktree(_repo, wt_dir, _ctx_sha, branch)
+	if res.code != 0:
+		_status("worktree add failed: %s" % res.stdout.strip_edges().left(140))
+		return
+	_status("worktree ready: %s%s" % [wt_dir, " (branch %s)" % branch if branch != "" else " (detached)"])
+	refresh_now()
+	_confirm_act("Open %s in a new editor now?" % wt_dir.get_file(),
+		func() -> void: _do_open_editor(wt_dir))
+
+
+## Launch another Godot editor instance on a worktree — the switching test:
+## both editors run side by side, each marked YOU ARE HERE on its own tree.
+func _do_open_editor(path: String) -> void:
+	var exe := OS.get_executable_path()
+	if OS.create_process(exe, ["--editor", "--path", path]) != -1:
+		_status("editor opening: %s" % path)
+	else:
+		_status("failed to launch editor")
+
+
+func _do_checkout(sha: String) -> void:
+	var res := GitKit.checkout(_repo, sha)
+	if res.code == 0:
+		_status("checked out %s" % sha.left(8))
+	else:
+		_status("checkout failed: %s" % res.stdout.strip_edges().left(140))
+	refresh_now()
 
 
 func _status(msg: String) -> void:

@@ -29,6 +29,7 @@ var _input_dlg: AcceptDialog
 var _input_edit: LineEdit
 var _input_cb: Callable
 var _version_lbl: Label
+var _sync_lbl: Label
 
 
 func _ready() -> void:
@@ -58,6 +59,18 @@ func _ready() -> void:
 	_header_lbl = Label.new()
 	_header_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_header_lbl)
+
+	var sync_row := HBoxContainer.new()
+	add_child(sync_row)
+	_sync_lbl = Label.new()
+	_sync_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sync_lbl.add_theme_font_size_override("font_size", 11)
+	sync_row.add_child(_sync_lbl)
+	for spec in [["fetch", GitKit_fetch], ["pull", GitKit_pull], ["push", GitKit_push]]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.pressed.connect(spec[1])
+		sync_row.add_child(b)
 	_cost_lbl = Label.new()
 	_cost_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_cost_lbl)
@@ -155,6 +168,13 @@ func refresh_now() -> void:
 	_cost_label()
 	if _version_lbl:
 		_version_lbl.text = "%s  ·  %s" % [desc, wt_cost_hint()]
+	if _sync_lbl:
+		var up := GitKit.upstream(_repo)
+		if up == "":
+			_sync_lbl.text = "no upstream"
+		else:
+			var ab := GitKit.ahead_behind(_repo, up, "HEAD")
+			_sync_lbl.text = "↑%d ↓%d  %s" % [ab[0], ab[1], up]
 
 	var commits := GitKit.log_commits(_repo)
 	var wt_shas := {}
@@ -303,6 +323,27 @@ func _confirm_act(text: String, cb: Callable) -> void:
 	_confirm.dialog_text = text
 	_confirm_cb = cb
 	_confirm.popup_centered()
+
+
+func GitKit_fetch() -> void:
+	_status("fetching…")
+	var res := GitKit.fetch(_repo)
+	_status("fetch ✓" if res.code == 0 else "fetch failed: %s" % res.stdout.strip_edges().left(120))
+	refresh_now()
+
+
+func GitKit_pull() -> void:
+	_status("pulling (ff-only)…")
+	var res := GitKit.pull_ff(_repo)
+	_status("pull ✓" if res.code == 0 else "pull failed: %s" % res.stdout.strip_edges().left(120))
+	refresh_now()
+
+
+func GitKit_push() -> void:
+	_status("pushing…")
+	var res := GitKit.push(_repo)
+	_status("push ✓" if res.code == 0 else "push failed: %s" % res.stdout.strip_edges().left(120))
+	refresh_now()
 
 
 func wt_cost_hint() -> String:

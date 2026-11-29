@@ -196,6 +196,65 @@ static func prune(repo: String) -> Dictionary:
 	return run(repo, ["worktree", "prune"])
 
 
+# ---------- working tree / sync ----------
+
+## git status --porcelain -> [{ xy, path }] (xy = index+worktree letters,
+## "??" untracked). Rename targets collapse to the new path.
+static func status_files(path: String) -> Array:
+	var res := run(path, ["status", "--porcelain"])
+	if res.code != 0:
+		return []
+	var out := []
+	for line in res.stdout.split("
+", false):
+		if line.length() < 4:
+			continue
+		var p: String = line.substr(3)
+		if " -> " in p:
+			p = p.split(" -> ")[-1]
+		out.append({ "xy": line.substr(0, 2), "path": p })
+	return out
+
+
+## Working-tree diff of one file vs HEAD (covers staged + unstaged).
+## Empty for untracked files.
+static func diff_file(path: String, file: String) -> String:
+	return run(path, ["diff", "HEAD", "--", file]).stdout
+
+
+static func upstream(path: String) -> String:
+	var res := run(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+	return res.stdout.strip_edges() if res.code == 0 else ""
+
+
+## Mutating: stage the given files then commit ONLY those paths.
+## Untracked files must be added first; pathspec commit then captures
+## working-tree content of exactly the selection.
+static func commit_files(path: String, message: String, files: PackedStringArray) -> Dictionary:
+	if files.is_empty():
+		return { "code": 1, "stdout": "no files selected" }
+	var add_args := PackedStringArray(["add", "--"])
+	add_args.append_array(files)
+	var add := run(path, add_args)
+	if add.code != 0:
+		return add
+	var cargs := PackedStringArray(["commit", "-m", message, "--"])
+	cargs.append_array(files)
+	return run(path, cargs)
+
+
+static func fetch(path: String) -> Dictionary:
+	return run(path, ["fetch", "--all", "--prune"])
+
+
+static func pull_ff(path: String) -> Dictionary:
+	return run(path, ["pull", "--ff-only"])
+
+
+static func push(path: String) -> Dictionary:
+	return run(path, ["push"])
+
+
 # ---------- misc ----------
 
 static func describe(repo: String) -> String:

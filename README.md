@@ -1,44 +1,104 @@
 # GKraken
 
-GitKraken reimagined in 3D with Godot 4.6 — uses the extra dimension to give
-more context and a greater overview of a repository's history.
+**An open-source git GUI built in Godot — runs standalone, or embeds inside the Godot editor as a plugin.**
 
-## Graph encoding
+GKraken rethinks the git client around one idea: your repository is a living structure, and you should be able to *see* it — branches, worktrees, merges, and sync state — without leaving your editor. It is a work in progress, and the feature matrix below is exact about what that means.
 
-| Axis | Meaning |
-| ---- | ------- |
-| Y    | Time (newest commits on top) |
-| X/Z  | Branch lane — each branch is a straight vertical rail fanned into depth |
+## Feature matrix
 
-Commits in a branch form a straight line; only branch/merge edges curve
-through depth. Node **size** encodes change volume (log-scaled
-insertions+deletions). Node **shape**: sphere = commit, diamond = merge,
-flattened sphere = likely squash merge, ghost = stash, pin = annotation.
-A "**3D fan**" toggle rebuilds the graph flat (classic GitKraken plane).
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Commit graph with lane layout (branches, merges) | ✅ works | Continuous rails, git-style diagonals; verified on repos up to 800+ commits |
+| Worktree list: dirty count, ahead/behind, locked/prunable state | ✅ works | Live, 4s polling |
+| Merge conflict probe (`git merge-tree`, read-only) | ✅ works | Reports clean/conflicts *before* you merge; cached per ref-tip |
+| Create / remove worktrees from any commit | ✅ works | Click a commit → new worktree, optional branch |
+| Selective commit (per-file checkboxes, exact pathspec) | ✅ works | Verified: unchecked files stay untouched even if staged elsewhere |
+| Working-tree diff view per file | ✅ works | Colored patch, 400-line cap |
+| fetch / pull (--ff-only) / push + upstream ahead/behind badge | ✅ works | Verified end-to-end against a bare remote |
+| Open worktree in a second editor instance | ✅ works | Side-by-side trees, each marked YOU ARE HERE |
+| Standalone 3D commit graph (lanes in depth) | ✅ works | Separate mode — see below |
+| Standalone git ops with undo/redo (rebase, cherry-pick, reset…) | ✅ works | Queue-serialized; HEAD snapshots before every mutation |
+| ASCII graph export (stdout/file/clipboard) | ✅ works | `--ascii` headless flag; embeddable in docs |
+| Live ref polling (graph updates as agents/CLI push) | 🚧 in progress | Works; poll-based, not filesystem-watch |
+| Commit annotations sidecar | 🚧 in progress | Saves/loads; UX is minimal |
+| Hunk-level staging | 📋 planned | Whole files only today |
+| Conflict resolution UI | 📋 planned | Probe warns you; resolving is still manual |
+| Undo in the editor plugin | 📋 planned | Standalone mode has it; plugin does not yet |
 
-## Projects
+## What it looks like
 
-- Pick a recent project from the **Projects** dropdown, type a path, or use
-  **Browse…** (native directory picker).
-- Last-opened repo and recent list persist in `user://gkraken.cfg` along
-  with UI preferences.
+The editor plugin renders your topology as continuous rails — worktree tips glow yellow, `← HEAD` is your current checkout:
 
-## Controls
+```
+◆  Merge branch 'demo'        ← HEAD ⬦  [main]
+│╲
+│ ●  demo: tune fan spacing      [demo]
+│ │
+│ ●  demo: experiment with lane fan
+│ │
+● │  fix camera rig orbit drift
+ ╲│
+  ●  add rendering layer
+  │
+  ●  initial project scaffold
+```
 
-- **L-click** — select commit (focuses camera, opens details + per-file diffs)
-- **R-drag** — orbit · **MMB drag** — pan · **wheel** — zoom
-- **Arrow keys** — navigate graph (up/down = newer/older, left/right = lane)
-- **R** — reload · **Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y** — undo/redo · **Esc** — quit
+Below the tree, every worktree gets a live status row:
 
-## Git operations
+```
+▶ YOU ARE HERE — main · main checkout
+  C:/project · 2 uncommitted — edits here do NOT exist in other trees
+  wt/demo  ·  ahead 1 · behind 0 vs main · merges clean into main
+  [open editor]  [merge into main]  [remove]
+```
 
-Checkout, branch, cherry-pick, rebase, reset, revert, and "Commit all" run
-through `GitOps`, which snapshots HEAD before every mutation — everything is
-undoable/redoable via the ⟲/⟳ buttons or Ctrl+Z/Y.
+The bottom panel is the operations surface — uncommitted files with checkboxes, per-file colored diff, commit exactly what you checked:
 
-## Context
+```
+[x] M  scripts/player.gd        +12  -4   │ diff --git a/scripts/player.gd
+[x] ?  docs/notes.md            new file  │ @@ -10,6 +10,9 @@ class Player
+[ ] M  scenes/main.tscn                   │ +  speed = 420.0
+───────────────────────────────────────── │ -  speed = 300.0
+[ commit message…              ] [Commit] │
+```
 
-Notes saved on commits go to `<repo>/.gkraken/annotations.json` and pin a
-marker in the graph — app-specific context that never touches git history.
+## Architecture: one plumbing core, two surfaces
 
-Requires `git` on PATH.
+The interesting design decision: **the same synchronous git-plumbing layer drives two independent UIs.**
+
+- `addons/gkraken/git_kit.gd` — pure plumbing: log parsing, lane assignment, worktree enumeration, `merge-tree` conflict probes, porcelain status. No UI, no editor dependencies, fully testable headless.
+- **Embedded mode** — an `@tool` `EditorPlugin` adds a dock (`DOCK_SLOT_RIGHT_BL`, awareness: graph + worktrees) and a bottom panel (operations: changes, diffs, commits) inside any Godot project. The repo it manages is always *the project you have open*.
+- **Standalone mode** (`scenes/main.tscn`) — a separate 3D app using the same parsing core, adding depth-fanned lanes, click-to-focus camera, diff drill-down, and a serialized undo/redo mutation queue (`scripts/git_ops.gd`). Point it at any repo.
+
+Nothing mutates without confirmation. The conflict probe is pure plumbing and never touches your index or working tree.
+
+## Run it
+
+**As an editor plugin** (Godot 4.6+):
+
+1. Copy `addons/gkraken` into your project's `addons/`
+2. Project → Project Settings → Plugins → enable **GKraken**
+3. Dock appears bottom-right; the **Git** tab appears in the bottom panel
+
+**Standalone** (Godot 4.6+):
+
+```
+godot --path <this-repo>                      # GUI
+godot --path <this-repo> -- --repo=<target>   # open a specific repo
+godot --path <this-repo> -- --repo=<target> --ascii   # text graph to stdout
+```
+
+## Testing
+
+Headless harnesses (no editor needed):
+
+```
+godot --headless --path . -- --smoke-test          # SMOKE_OK: app boots, real repo loads
+godot --headless --path . -s res://tools/test_ops.gd   # OPS_OK: mutation + undo/redo chain
+godot --headless --path . -s res://tools/test_kit.gd   # KIT_OK: parsing, lanes, worktrees
+godot --headless --path . -s res://tools/test_sync.gd  # SYNC_OK: selective-commit roundtrip
+```
+
+## Status
+
+In active development. The matrix above is the contract: ✅ means verified end-to-end, 🚧 means it runs but isn't done, 📋 is not there yet. License not yet chosen.

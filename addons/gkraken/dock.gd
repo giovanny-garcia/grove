@@ -23,6 +23,7 @@ var _confirm_cb: Callable
 
 var _worktrees: Array = []
 var _size_scanned := false
+var _probe_cache := {}   # "basesha:branchsha" -> { ab: [a,b], clean: bool }
 var _ctx_sha := ""
 var _ctx_menu: PopupMenu
 var _input_dlg: AcceptDialog
@@ -255,11 +256,18 @@ func _rebuild_worktree_list(head_branch: String) -> void:
 		elif dirty == 0:
 			state.append("clean")
 		if wt["branch"] != "" and base_branch != "" and wt["branch"] != base_branch:
-			var ab := GitKit.ahead_behind(_repo, base_branch, wt["branch"])
+			var key := "%s:%s" % [String(base_wt.get("sha", "")), wt["sha"]]
+			if not _probe_cache.has(key):
+				_probe_cache[key] = {
+					"ab": GitKit.ahead_behind(_repo, base_branch, wt["branch"]),
+					"clean": GitKit.merges_clean(_repo, base_branch, wt["branch"]) if auto_test else null,
+				}
+			var probe: Dictionary = _probe_cache[key]
+			var ab: Array = probe["ab"]
 			if ab[0] + ab[1] > 0:
 				state.append("[color=#e3b341]ahead %d · behind %d[/color] vs %s" % [ab[0], ab[1], base_branch])
-			if auto_test:
-				var clean := GitKit.merges_clean(_repo, base_branch, wt["branch"])
+			if probe["clean"] != null:
+				var clean: bool = probe["clean"]
 				state.append("[color=%s]%s[/color]" % [
 					"#7ee787" if clean else "#f85149",
 					"merges clean into %s" % base_branch if clean else "MERGE CONFLICTS vs %s" % base_branch])

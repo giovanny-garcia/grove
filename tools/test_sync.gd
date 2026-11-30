@@ -2,7 +2,7 @@ extends SceneTree
 
 func _init() -> void:
 	var GitKit = load("res://addons/gkraken/git_kit.gd")
-	var repo := "C:/Users/G/Documents/strip_club_project"
+	var repo := OS.get_environment("GK_TEST_REPO") if OS.get_environment("GK_TEST_REPO") != "" else "C:/Users/G/Documents/GKraken"
 	var files: Array = GitKit.status_files(repo)
 	print("status files: %d" % files.size())
 	for f in files:
@@ -13,8 +13,8 @@ func _init() -> void:
 		var ab: Array = GitKit.ahead_behind(repo, up, "HEAD")
 		print("ahead %d behind %d" % [ab[0], ab[1]])
 	# scratch-repo commit_files roundtrip
-	var tmp := "C:/Users/G/AppData/Local/Temp/gkraken_commit_test"
-	DirAccess.remove_absolute(tmp) if DirAccess.dir_exists_absolute(tmp) else null
+	var tmp := "C:/Users/G/AppData/Local/Temp/gkraken_ct_" + str(Time.get_unix_time_from_system())
+	
 	DirAccess.make_dir_recursive_absolute(tmp)
 	GitKit.run(tmp, ["init", "-q"])
 	GitKit.run(tmp, ["config", "user.email", "t@t"])

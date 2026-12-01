@@ -1,5 +1,7 @@
 # Grove
 
+[![CI](https://github.com/giovanny-garcia/grove/actions/workflows/ci.yml/badge.svg)](https://github.com/giovanny-garcia/grove/actions/workflows/ci.yml)
+
 **An open-source git GUI built in Godot — runs standalone, or embeds inside the Godot editor as a plugin.**
 
 Grove rethinks the git client around one idea: your repository is a living structure, and you should be able to *see* it — branches, worktrees, merges, and sync state — without leaving your editor. It is a work in progress, and the feature matrix below is exact about what that means.

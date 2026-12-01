@@ -13,7 +13,7 @@ func _init() -> void:
 		var ab: Array = GitKit.ahead_behind(repo, up, "HEAD")
 		print("ahead %d behind %d" % [ab[0], ab[1]])
 	# scratch-repo commit_files roundtrip
-	var tmp := "C:/Users/G/AppData/Local/Temp/grove_ct_" + str(Time.get_unix_time_from_system())
+	var tmp := OS.get_cache_dir().path_join("grove_ct_" + str(Time.get_unix_time_from_system()))
 	
 	DirAccess.make_dir_recursive_absolute(tmp)
 	GitKit.run(tmp, ["init", "-q"])

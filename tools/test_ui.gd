@@ -20,7 +20,7 @@ func run() -> void:
 	var GitKit = load("res://addons/grove/git_kit.gd")
 
 	# scratch repo for mutation tests
-	var tmp := "C:/Users/G/AppData/Local/Temp/grove_ui_" + str(Time.get_unix_time_from_system())
+	var tmp := OS.get_cache_dir().path_join("grove_ui_" + str(Time.get_unix_time_from_system()))
 	DirAccess.make_dir_recursive_absolute(tmp)
 	GitKit.run(tmp, ["init", "-q"])
 	GitKit.run(tmp, ["config", "user.email", "t@t"])

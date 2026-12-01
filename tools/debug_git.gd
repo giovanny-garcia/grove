@@ -3,7 +3,7 @@ extends SceneTree
 
 func _init() -> void:
 	var svc = load("res://scripts/git_service.gd").new()
-	var repo := "C:/Users/G/Documents/GKraken"
+	var repo := ProjectSettings.globalize_path("res://")
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("repo="):
 			repo = a.trim_prefix("repo=")

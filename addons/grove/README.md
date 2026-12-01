@@ -1,13 +1,13 @@
-# GKraken editor plugin
+# Grove editor plugin
 
 Live commit-graph + worktree manager dock for Godot 4.6 projects.
-Adds a **GKraken** dock (right side, bottom slot) inside the editor.
+Adds a **Grove** dock (right side, bottom slot) inside the editor.
 
 ## Install into any project
 
-1. Copy this `addons/gkraken` folder into the target project's `addons/`
-2. Project → Project Settings → Plugins → enable **GKraken**
-   (or add to project.godot: `[editor_plugins] enabled=PackedStringArray("res://addons/gkraken/plugin.cfg")`)
+1. Copy this `addons/grove` folder into the target project's `addons/`
+2. Project → Project Settings → Plugins → enable **Grove**
+   (or add to project.godot: `[editor_plugins] enabled=PackedStringArray("res://addons/grove/plugin.cfg")`)
 
 ## What you see
 

@@ -1,4 +1,4 @@
-# GKraken — agent notes
+# Grove — agent notes
 
 Godot 4.6 project (GDScript). No build step; runs directly.
 
@@ -31,7 +31,7 @@ Godot 4.6 project (GDScript). No build step; runs directly.
 
 - `main.gd` polls every 2s: `for-each-ref` + `rev-parse HEAD` signature
   change → reload history; `.devin/waves/*/status.json` mtime change →
-  re-apply agent overlay (newest wave wins; `.gkraken/telemetry.json`
+  re-apply agent overlay (newest wave wins; `.grove/telemetry.json`
   and repo-root `telemetry.json` are generic fallbacks).
 - `GitService.find_status_file` / `parse_status` own the wave schema:
   `tasks[] { slug, branch, status }` → ref name → `{agent, status}`.
@@ -62,7 +62,7 @@ Godot binary:
 
 ## Editor plugin (editor-dock branch)
 
-- `addons/gkraken/` — self-contained @tool editor plugin: the product
+- `addons/grove/` — self-contained @tool editor plugin: the product
   pivot. Copy the folder into any Godot project and enable it.
 - `git_kit.gd` statics: log parse + lane layout, worktree list/dirty/
   ahead-behind, merge-tree probe, dir size scan. All sync plumbing.
@@ -71,7 +71,7 @@ Godot binary:
   YOU-ARE-HERE detection and confirm-gated merge/remove.
 - Verify: `tools/test_kit.gd` harness (`-s res://tools/test_kit.gd`)
   prints KIT_OK; editor scan `--headless --editor --quit` must show no
-  gkraken script errors.
+  grove script errors.
 - GDScript notes: `\x1e` is invalid — use `\u001e`; Variant comparisons
   need explicit `: bool` annotation.
 - UI harness: `tools/test_ui.gd` fires the real dock/panel callbacks

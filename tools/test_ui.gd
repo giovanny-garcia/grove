@@ -15,12 +15,12 @@ func _init() -> void:
 	call_deferred("run")
 
 func run() -> void:
-	var DockScript = load("res://addons/gkraken/dock.gd")
-	var PanelScript = load("res://addons/gkraken/panel.gd")
-	var GitKit = load("res://addons/gkraken/git_kit.gd")
+	var DockScript = load("res://addons/grove/dock.gd")
+	var PanelScript = load("res://addons/grove/panel.gd")
+	var GitKit = load("res://addons/grove/git_kit.gd")
 
 	# scratch repo for mutation tests
-	var tmp := "C:/Users/G/AppData/Local/Temp/gkraken_ui_" + str(Time.get_unix_time_from_system())
+	var tmp := "C:/Users/G/AppData/Local/Temp/grove_ui_" + str(Time.get_unix_time_from_system())
 	DirAccess.make_dir_recursive_absolute(tmp)
 	GitKit.run(tmp, ["init", "-q"])
 	GitKit.run(tmp, ["config", "user.email", "t@t"])
@@ -39,6 +39,16 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	expect(dock._repo != "", "dock repo resolved")
+	# thin-shell construction: clicking a commit builds+pops the ctx menu
+	# (real entry point; popup itself is a no-op window in headless)
+	dock._on_tree_meta(sha)
+	expect(dock._ctx_sha == sha, "ctx sha set by meta click")
+	# confirm-dialog path (item 1) — construction only, we do NOT confirm
+	dock._on_ctx_menu(1)
+	expect(dock._confirm.dialog_text.contains("Checkout"), "confirm dialog populated")
+	# input-dialog path (item 0) — then drive the callback directly
+	dock._on_ctx_menu(0)
+	expect(dock._input_dlg != null, "input dialog exists")
 	# simulate clicking a commit link — dock must manage the scratch repo
 	# (in real usage the clicked sha always belongs to the dock's repo)
 	dock._repo = tmp
@@ -49,7 +59,7 @@ func run() -> void:
 	# create worktree (the item-0 path) then clean it up
 	dock._do_create_worktree("uitest")
 	await process_frame
-	var wt_dir := tmp + "/.gkraken/wt-" + sha.left(8)
+	var wt_dir := tmp + "/.grove/wt-" + sha.left(8)
 	expect(DirAccess.dir_exists_absolute(wt_dir), "worktree dir created")
 	expect(GitKit.run(tmp, ["branch", "--list", "uitest"]).stdout.strip_edges() != "", "worktree branch exists")
 	# worktree list rebuild on the scratch repo should include it

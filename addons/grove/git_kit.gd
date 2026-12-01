@@ -178,7 +178,7 @@ static func remove_worktree(repo: String, path: String, force: bool = false) -> 
 
 
 ## Mutating. Creates a worktree at <path> checked out at <sha>, optionally
-## creating a new branch for it. Path convention: <repo>/.gkraken/wt-*.
+## creating a new branch for it. Path convention: <repo>/.grove/wt-*.
 static func add_worktree(repo: String, path: String, sha: String, branch: String = "") -> Dictionary:
 	var args := PackedStringArray(["worktree", "add"])
 	if branch != "":

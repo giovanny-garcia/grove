@@ -1,8 +1,8 @@
-# GKraken
+# Grove
 
 **An open-source git GUI built in Godot — runs standalone, or embeds inside the Godot editor as a plugin.**
 
-GKraken rethinks the git client around one idea: your repository is a living structure, and you should be able to *see* it — branches, worktrees, merges, and sync state — without leaving your editor. It is a work in progress, and the feature matrix below is exact about what that means.
+Grove rethinks the git client around one idea: your repository is a living structure, and you should be able to *see* it — branches, worktrees, merges, and sync state — without leaving your editor. It is a work in progress, and the feature matrix below is exact about what that means.
 
 ## Feature matrix
 
@@ -66,7 +66,7 @@ The bottom panel is the operations surface — uncommitted files with checkboxes
 
 The interesting design decision: **the same synchronous git-plumbing layer drives two independent UIs.**
 
-- `addons/gkraken/git_kit.gd` — pure plumbing: log parsing, lane assignment, worktree enumeration, `merge-tree` conflict probes, porcelain status. No UI, no editor dependencies, fully testable headless.
+- `addons/grove/git_kit.gd` — pure plumbing: log parsing, lane assignment, worktree enumeration, `merge-tree` conflict probes, porcelain status. No UI, no editor dependencies, fully testable headless.
 - **Embedded mode** — an `@tool` `EditorPlugin` adds a dock (`DOCK_SLOT_RIGHT_BL`, awareness: graph + worktrees) and a bottom panel (operations: changes, diffs, commits) inside any Godot project. The repo it manages is always *the project you have open*.
 - **Standalone mode** (`scenes/main.tscn`) — a separate 3D app using the same parsing core, adding depth-fanned lanes, click-to-focus camera, diff drill-down, and a serialized undo/redo mutation queue (`scripts/git_ops.gd`). Point it at any repo.
 
@@ -76,8 +76,8 @@ Nothing mutates without confirmation. The conflict probe is pure plumbing and ne
 
 **As an editor plugin** (Godot 4.6+):
 
-1. Copy `addons/gkraken` into your project's `addons/`
-2. Project → Project Settings → Plugins → enable **GKraken**
+1. Copy `addons/grove` into your project's `addons/`
+2. Project → Project Settings → Plugins → enable **Grove**
 3. Dock appears bottom-right; the **Git** tab appears in the bottom panel
 
 **Standalone** (Godot 4.6+):
@@ -101,4 +101,4 @@ godot --headless --path . -s res://tools/test_sync.gd  # SYNC_OK: selective-comm
 
 ## Status
 
-In active development. The matrix above is the contract: ✅ means verified end-to-end, 🚧 means it runs but isn't done, 📋 is not there yet. License not yet chosen.
+In active development. The matrix above is the contract: ✅ means verified end-to-end, 🚧 means it runs but isn't done, 📋 is not there yet. MIT — see [LICENSE](LICENSE).

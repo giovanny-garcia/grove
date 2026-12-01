@@ -1,8 +1,8 @@
 extends SceneTree
 
 func _init() -> void:
-	var GitKit = load("res://addons/gkraken/git_kit.gd")
-	var repo := OS.get_environment("GK_TEST_REPO") if OS.get_environment("GK_TEST_REPO") != "" else "C:/Users/G/Documents/GKraken"
+	var GitKit = load("res://addons/grove/git_kit.gd")
+	var repo := OS.get_environment("GROVE_TEST_REPO") if OS.get_environment("GROVE_TEST_REPO") != "" else ProjectSettings.globalize_path("res://")
 	var files: Array = GitKit.status_files(repo)
 	print("status files: %d" % files.size())
 	for f in files:
@@ -13,7 +13,7 @@ func _init() -> void:
 		var ab: Array = GitKit.ahead_behind(repo, up, "HEAD")
 		print("ahead %d behind %d" % [ab[0], ab[1]])
 	# scratch-repo commit_files roundtrip
-	var tmp := "C:/Users/G/AppData/Local/Temp/gkraken_ct_" + str(Time.get_unix_time_from_system())
+	var tmp := "C:/Users/G/AppData/Local/Temp/grove_ct_" + str(Time.get_unix_time_from_system())
 	
 	DirAccess.make_dir_recursive_absolute(tmp)
 	GitKit.run(tmp, ["init", "-q"])

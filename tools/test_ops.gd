@@ -18,7 +18,7 @@ func _initialize() -> void:
 		tmp = OS.get_environment("TMPDIR")
 	if tmp == "":
 		tmp = "/tmp"
-	_repo = "%s/gkraken_ops_%d" % [tmp, int(Time.get_unix_time_from_system() * 1000) % 100000000]
+	_repo = "%s/grove_ops_%d" % [tmp, int(Time.get_unix_time_from_system() * 1000) % 100000000]
 	DirAccess.make_dir_recursive_absolute(_repo)
 	_git(["init"])
 	_git(["config", "user.email", "t@t"])

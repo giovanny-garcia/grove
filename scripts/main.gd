@@ -3,7 +3,7 @@ extends Node3D
 var rig: CameraRig
 var graph: CommitGraph
 
-const CFG_PATH := "user://gkraken.cfg"
+const CFG_PATH := "user://grove.cfg"
 const MAX_RECENT := 12
 
 var path_edit: LineEdit
@@ -57,13 +57,13 @@ static func _arg_value(prefix: String) -> String:
 			return a.trim_prefix(prefix)
 	return ""
 
-## Viewport mode — the deck launches GKraken as a pure graph window:
+## Viewport mode — the deck launches Grove as a pure graph window:
 ## no UI chrome, no per-commit subject text, just the topology, orbit
 ## controls, live state dots and the HEAD ring. --viewport arg or
-## GK_VIEWPORT=1 env. Repo selection: --repo <path> arg or GK_REPO env
+## GROVE_VIEWPORT=1 env. Repo selection: --repo <path> arg or GROVE_REPO env
 ## (falls back to settings' last repo).
 var _viewport := "--viewport" in OS.get_cmdline_user_args() \
-	or OS.get_environment("GK_VIEWPORT") == "1"
+	or OS.get_environment("GROVE_VIEWPORT") == "1"
 var _ui_layer: CanvasLayer
 var _head_sha := ""
 var _did_focus_head := false
@@ -97,7 +97,7 @@ func _ready() -> void:
 	GitOps.op_finished.connect(_on_op_finished)
 	GitOps.stacks_changed.connect(_refresh_undo_ui)
 
-	var repo_arg := OS.get_environment("GK_REPO")
+	var repo_arg := OS.get_environment("GROVE_REPO")
 	var uargs := OS.get_cmdline_user_args()
 	for i in uargs.size():
 		if uargs[i].begins_with("--repo="):
@@ -881,7 +881,7 @@ func _act_pick_play() -> void:
 
 
 ## Check the selected commit (or HEAD) out into a scratch worktree under
-## <repo>/.gkraken/wt-* and launch the project from it. Never touches the
+## <repo>/.grove/wt-* and launch the project from it. Never touches the
 ## real working tree — a safe way to playtest any commit.
 func _act_playtest() -> void:
 	if _selected_sha != "":
@@ -893,7 +893,7 @@ func _playtest(sha: String) -> void:
 	if repo == "":
 		return
 	var wt_name: String = sha.substr(0, 8) if sha != "HEAD" else "head"
-	var wt_dir := "%s/.gkraken/wt-%s" % [repo, wt_name]
+	var wt_dir := "%s/.grove/wt-%s" % [repo, wt_name]
 	_prune_playtest_worktrees(repo)
 	var add := GitService._run_git(repo, ["worktree", "add", "--detach", wt_dir, sha])
 	if add.code != 0:
@@ -907,7 +907,7 @@ func _prune_playtest_worktrees(repo: String) -> void:
 	if res.code != 0:
 		return
 	for line in res.stdout.split("\n"):
-		if line.begins_with("worktree ") and line.contains("/.gkraken/wt-"):
+		if line.begins_with("worktree ") and line.contains("/.grove/wt-"):
 			GitService._run_git(repo, ["worktree", "remove", "--force", line.substr(9)])
 
 

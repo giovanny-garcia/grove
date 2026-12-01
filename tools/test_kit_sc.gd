@@ -1,9 +1,9 @@
 extends SceneTree
 
 func _init() -> void:
-	var GitKit = load("res://addons/gkraken/git_kit.gd")
-	var GraphText = load("res://addons/gkraken/graph_text.gd")
-	var repo := OS.get_environment("GK_TEST_REPO") if OS.get_environment("GK_TEST_REPO") != "" else "C:/Users/G/Documents/GKraken"
+	var GitKit = load("res://addons/grove/git_kit.gd")
+	var GraphText = load("res://addons/grove/graph_text.gd")
+	var repo := OS.get_environment("GROVE_TEST_REPO") if OS.get_environment("GROVE_TEST_REPO") != "" else ProjectSettings.globalize_path("res://")
 
 	if not GitKit.is_repo(repo):
 		print("FAIL not a repo")

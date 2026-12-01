@@ -706,7 +706,7 @@ func selected_commit() -> Dictionary:
 	return _selected_commit
 
 
-## .gkraken annotations: pin marker on the commit column.
+## .grove annotations: pin marker on the commit column.
 func set_annotation(sha: String, on: bool) -> void:
 	if on:
 		_annotated[sha] = true

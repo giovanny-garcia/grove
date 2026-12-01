@@ -1,10 +1,10 @@
 @tool
 extends VBoxContainer
 
-## GKraken bottom panel — the operations surface: uncommitted changes,
+## Grove bottom panel — the operations surface: uncommitted changes,
 ## per-file diffs, selective commit. Sits beside Output/Debugger.
 
-var GitKit := preload("res://addons/gkraken/git_kit.gd")
+var GitKit := preload("res://addons/grove/git_kit.gd")
 
 var _repo := ""
 var _mono: SystemFont

@@ -1,14 +1,14 @@
 @tool
 extends VBoxContainer
 
-## GKraken dock: live commit tree + worktree manager for the project
+## Grove dock: live commit tree + worktree manager for the project
 ## currently open in the editor. Polls git plumbing on a timer.
 
 const REFRESH_S := 4.0
 const AUTO_MERGE_TEST_MAX := 6
 
-var GitKit := preload("res://addons/gkraken/git_kit.gd")
-var GraphText := preload("res://addons/gkraken/graph_text.gd")
+var GitKit := preload("res://addons/grove/git_kit.gd")
+var GraphText := preload("res://addons/grove/graph_text.gd")
 
 var _repo := ""
 var _mono: SystemFont
@@ -42,7 +42,7 @@ func _ready() -> void:
 	var hdr := HBoxContainer.new()
 	add_child(hdr)
 	var title := Label.new()
-	title.text = "GKraken"
+	title.text = "Grove"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 14)
 	hdr.add_child(title)
@@ -385,7 +385,7 @@ Uncommitted changes here may block or be lost." % _ctx_sha.left(8),
 
 
 func _do_create_worktree(branch: String) -> void:
-	var wt_dir := "%s/.gkraken/wt-%s" % [_repo, _ctx_sha.left(8)]
+	var wt_dir := "%s/.grove/wt-%s" % [_repo, _ctx_sha.left(8)]
 	var res := GitKit.add_worktree(_repo, wt_dir, _ctx_sha, branch)
 	if res.code != 0:
 		_status("worktree add failed: %s" % res.stdout.strip_edges().left(140))

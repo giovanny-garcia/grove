@@ -3,7 +3,7 @@ extends Node
 ## { sha, parents: PackedStringArray, author, email, timestamp,
 ##   decorations: Array, subject, body, insertions, deletions,
 ##   files_changed, is_merge, is_squash, is_stash }
-## Also owns the repo's .gkraken/annotations.json sidecar.
+## Also owns the repo's .grove/annotations.json sidecar.
 
 signal history_loaded(commits: Array, error: String, annotations: Dictionary)
 signal diff_loaded(sha: String, files: Array)
@@ -46,14 +46,14 @@ func get_annotation(sha: String) -> Dictionary:
 	return _annotations.get(sha, {})
 
 
-## GKraken-sidecar notes (repo/.gkraken/annotations.json) — app-specific
+## Grove-sidecar notes (repo/.grove/annotations.json) — app-specific
 ## context users can attach to commits without touching git history.
 func save_annotation(sha: String, note: String) -> void:
 	if note == "":
 		_annotations.erase(sha)
 	else:
 		_annotations[sha] = { "note": note }
-	var dir := _repo_path.path_join(".gkraken")
+	var dir := _repo_path.path_join(".grove")
 	DirAccess.make_dir_recursive_absolute(dir)
 	var f := FileAccess.open(dir.path_join("annotations.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify({ "annotations": _annotations }, "\t"))
@@ -94,7 +94,7 @@ func _task_diff(sha: String, base: String) -> void:
 
 
 func _load_annotations(repo_path: String) -> Dictionary:
-	var f := FileAccess.open(repo_path.path_join(".gkraken/annotations.json"), FileAccess.READ)
+	var f := FileAccess.open(repo_path.path_join(".grove/annotations.json"), FileAccess.READ)
 	if f == null:
 		return {}
 	var parsed = JSON.parse_string(f.get_as_text())
@@ -119,7 +119,7 @@ func _emit_diff(sha: String, files: Array) -> void:
 
 
 ## Newest .devin/waves/*/status.json wins; falls back to a generic
-## .gkraken/telemetry.json or repo-root telemetry.json.
+## .grove/telemetry.json or repo-root telemetry.json.
 func find_status_file(repo: String) -> String:
 	var waves_dir := repo.path_join(".devin/waves")
 	var best := ""
@@ -134,7 +134,7 @@ func find_status_file(repo: String) -> String:
 					best_t = t
 					best = p
 	if best == "":
-		for cand in [repo.path_join(".gkraken/telemetry.json"), repo.path_join("telemetry.json")]:
+		for cand in [repo.path_join(".grove/telemetry.json"), repo.path_join("telemetry.json")]:
 			if FileAccess.file_exists(cand):
 				return cand
 	return best

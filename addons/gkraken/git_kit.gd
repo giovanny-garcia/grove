@@ -110,6 +110,7 @@ static func worktrees(repo: String) -> Array:
 	var out := []
 	var cur := {}
 	for line in res.stdout.split("\n"):
+		line = line.trim_suffix("\r")
 		if line == "":
 			if cur.has("path"):
 				out.append(cur)
@@ -205,8 +206,8 @@ static func status_files(path: String) -> Array:
 	if res.code != 0:
 		return []
 	var out := []
-	for line in res.stdout.split("
-", false):
+	for line in res.stdout.split("\n", false):
+		line = line.trim_suffix("")
 		if line.length() < 4:
 			continue
 		var p: String = line.substr(3)

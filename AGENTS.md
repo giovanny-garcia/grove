@@ -74,3 +74,10 @@ Godot binary:
   gkraken script errors.
 - GDScript notes: `\x1e` is invalid — use `\u001e`; Variant comparisons
   need explicit `: bool` annotation.
+- UI harness: `tools/test_ui.gd` fires the real dock/panel callbacks
+  (worktree create/remove, ctx menu, diff, panel commit) against scratch
+  repos → prints `UI_OK`.
+- CRITICAL GDScript hazard: never embed a literal newline inside a source
+  string as a delimiter — line-ending rewrites (LF/CRLF) silently change
+  the bytes. Always use the escaped form. This made every panel commit
+  fail until test_ui.gd caught it.

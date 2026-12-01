@@ -78,7 +78,7 @@ func _on_op_finished(label: String, ok: bool, msg: String) -> void:
 		9:
 			_assert(_head() == _sha1, "undo 'feat c' commit")
 			print("OPS_OK")
-			quit()
+			quit(0)
 			return
 	_i += 1
 
@@ -108,4 +108,4 @@ func _assert(cond: bool, what: String) -> void:
 
 func _fail(msg: String) -> void:
 	print("OPS_FAIL %s" % msg)
-	quit()
+	quit(1)

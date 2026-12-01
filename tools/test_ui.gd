@@ -109,6 +109,7 @@ func run() -> void:
 
 	if failures.is_empty():
 		print("UI_OK")
+		quit(0)
 	else:
 		print("UI_FAIL (%d failures)" % failures.size())
-	quit()
+		quit(1)

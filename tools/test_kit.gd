@@ -7,7 +7,7 @@ func _init() -> void:
 
 	if not GitKit.is_repo(repo):
 		print("FAIL not a repo")
-		quit()
+		quit(1)
 		return
 
 	var head_b: String = GitKit.head_branch(repo)
@@ -19,7 +19,7 @@ func _init() -> void:
 	print("commits: %d" % commits.size())
 	if commits.size() == 0:
 		print("FAIL no commits")
-		quit()
+		quit(1)
 		return
 	var lanes := {}
 	for c in commits:
@@ -36,4 +36,4 @@ func _init() -> void:
 	for i in mini(12, lines.size()):
 		print(lines[i])
 	print("KIT_OK")
-	quit()
+	quit(0)

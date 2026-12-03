@@ -103,4 +103,15 @@ godot --headless --path . -s res://tools/test_sync.gd  # SYNC_OK: selective-comm
 
 ## Status
 
+## Roadmap
+
+Moving at a snail's pace, deliberately. Roughly in priority order:
+
+1. [#1 Undo/redo for plugin operations](https://github.com/giovanny-garcia/grove/issues/1) — the safety net the standalone mode already has
+2. [#4 Async git operations](https://github.com/giovanny-garcia/grove/issues/4) — stop freezing the editor on push/pull
+3. [#2 Conflict-resolution triage UI](https://github.com/giovanny-garcia/grove/issues/2)
+4. [#5 Stash UI](https://github.com/giovanny-garcia/grove/issues/5), [#3 mtime-based refresh](https://github.com/giovanny-garcia/grove/issues/3), [#7 real screenshots](https://github.com/giovanny-garcia/grove/issues/7)
+
+Each issue carries enough implementation detail to be picked up cold.
+
 In active development. The matrix above is the contract: ✅ means verified end-to-end, 🚧 means it runs but isn't done, 📋 is not there yet. MIT — see [LICENSE](LICENSE).
